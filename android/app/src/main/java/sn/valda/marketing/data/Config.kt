@@ -8,7 +8,7 @@ object Config {
      * Émulateur + serveur sur votre PC : "http://10.0.2.2:3000"
      * Production : "https://api.votre-domaine.sn"
      */
-    const val API_URL = ""
+    const val API_URL = "https://valda-plus.onrender.com"
 
     /** Adresse encodée dans les QR uniques (l'app s'ouvre directement si elle est installée). */
     const val BASE_VERIF = "https://www.valdafrique.com/verif?c="
