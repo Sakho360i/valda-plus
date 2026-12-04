@@ -1,3 +1,5 @@
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { ouvrirBase } from './db.js';
 import { creerApp } from './app.js';
 
@@ -28,7 +30,9 @@ async function envoyerSms(telephone, message) {
   if (!r.ok) throw new Error(`Échec envoi SMS (${r.status})`);
 }
 
-const db = ouvrirBase(env.DB_PATH ?? 'valda.db', {
+const cheminBase = env.DB_PATH ?? 'valda.db';
+mkdirSync(dirname(cheminBase), { recursive: true });
+const db = ouvrirBase(cheminBase, {
   adminTelephone: env.ADMIN_TELEPHONE ?? (production ? undefined : '221000000000'),
   adminPin: env.ADMIN_PIN ?? (production ? undefined : '1942'),
 });

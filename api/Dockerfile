@@ -4,9 +4,9 @@ ENV NODE_ENV=production
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY src ./src
-# La base SQLite vit dans un volume pour survivre aux redémarrages
+# La base SQLite vit dans /data : montez-y un disque persistant (Render Starter, volume Docker).
+# Le service tourne en root car les disques Render sont montés avec les droits root.
 ENV DB_PATH=/data/valda.db
-VOLUME ["/data"]
+RUN mkdir -p /data
 EXPOSE 3000
-USER node
 CMD ["node", "--no-warnings", "src/server.js"]
