@@ -1,0 +1,17 @@
+# Android
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+captures/
+.externalNativeBuild
+.cxx
+# API
+node_modules/
+*.db
+*.db-shm
+*.db-wal
+.env
+# Divers
+.DS_Store

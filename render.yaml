@@ -1,0 +1,34 @@
+# Déploiement de l'API sur Render.com en un clic (New › Blueprint › choisir ce dépôt).
+# Le disque persistant (base SQLite) nécessite une offre payante Render (Starter).
+services:
+  - type: web
+    name: valda-api
+    runtime: docker
+    rootDir: api
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    region: frankfurt
+    healthCheckPath: /api/sante
+    disk:
+      name: valda-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DB_PATH
+        value: /data/valda.db
+      - key: JWT_SECRET
+        generateValue: true
+      - key: OTP_MODE
+        value: sms
+      - key: ADMIN_TELEPHONE
+        sync: false
+      - key: ADMIN_PIN
+        sync: false
+      - key: SMS_WEBHOOK_URL
+        sync: false
+      - key: SMS_WEBHOOK_TOKEN
+        sync: false
+      - key: BASE_VERIF
+        value: https://www.valdafrique.com/verif?c=

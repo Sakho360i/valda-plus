@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Valda QR – Prototype de traçabilité et fiches produits</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+:root{--vert:#0f6b3a;--vert2:#14864a;--clair:#e9f5ee;--or:#e0a526;--rouge:#c0392b;--gris:#5d6b63;--fond:#f6f8f6;--bord:#dde5df}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--fond);color:#1d2b23}
+header{background:var(--vert);color:#fff;padding:14px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header h1{font-size:20px;margin:0}
+header .tag{font-size:12px;background:rgba(255,255,255,.15);padding:4px 10px;border-radius:20px}
+.banner{background:#fff7e3;border-bottom:1px solid #f0dca8;color:#7a5a10;font-size:13px;padding:8px 20px}
+nav{display:flex;gap:4px;padding:10px 20px 0;background:#fff;border-bottom:1px solid var(--bord);flex-wrap:wrap}
+nav button{border:0;background:none;padding:10px 16px;font-size:15px;cursor:pointer;color:var(--gris);border-bottom:3px solid transparent}
+nav button.on{color:var(--vert);border-color:var(--vert);font-weight:600}
+main{max-width:1150px;margin:0 auto;padding:20px}
+.tab{display:none}.tab.on{display:block}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.chip{border:1px solid var(--bord);background:#fff;border-radius:20px;padding:6px 14px;cursor:pointer;font-size:14px}
+.chip.on{background:var(--vert);color:#fff;border-color:var(--vert)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.card{background:#fff;border:1px solid var(--bord);border-radius:12px;padding:16px;cursor:pointer;transition:.15s}
+.card:hover{box-shadow:0 4px 14px rgba(0,0,0,.08);transform:translateY(-2px)}
+.card .g{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--vert2);font-weight:600}
+.card h3{margin:6px 0 4px;font-size:16px}
+.card p{margin:0;font-size:13px;color:var(--gris)}
+.badge{display:inline-block;background:var(--or);color:#fff;font-size:10px;padding:2px 7px;border-radius:10px;margin-left:6px;vertical-align:middle}
+.panel{background:#fff;border:1px solid var(--bord);border-radius:12px;padding:20px;margin-bottom:16px}
+.row{display:flex;gap:20px;flex-wrap:wrap}
+.row>*{flex:1;min-width:260px}
+label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}
+input,select{width:100%;padding:9px 10px;border:1px solid var(--bord);border-radius:8px;font-size:14px}
+.btn{background:var(--vert);color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:14px;cursor:pointer;margin-top:14px;margin-right:6px}
+.btn.alt{background:#fff;color:var(--vert);border:1px solid var(--vert)}
+.btn:hover{opacity:.9}
+.labels{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin-top:16px}
+.label{border:1px dashed #9bb3a4;border-radius:8px;padding:10px;text-align:center;background:#fff;font-size:11px;cursor:pointer}
+.label .qr{display:flex;justify-content:center;margin:6px 0}
+.label b{font-size:12px;display:block}
+.label code{font-size:10px;color:var(--gris);word-break:break-all}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:20px;z-index:10}
+.modal.on{display:flex}
+.modal .box{background:#fff;border-radius:14px;max-width:640px;width:100%;padding:24px;max-height:90vh;overflow:auto;position:relative}
+.close{position:absolute;top:10px;right:14px;border:0;background:none;font-size:24px;cursor:pointer}
+.result{border-radius:12px;padding:18px;margin-top:16px}
+.ok{background:var(--clair);border:1px solid #9fd3b3}
+.warn{background:#fff3e0;border:1px solid #f3c27a}
+.bad{background:#fdecea;border:1px solid #f1a9a0}
+.result h3{margin:0 0 6px}
+#reader{max-width:420px;margin-top:10px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--bord)}
+th{color:var(--gris);font-weight:600;font-size:12px;text-transform:uppercase}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+.kpi{background:#fff;border:1px solid var(--bord);border-radius:12px;padding:16px}
+.kpi .v{font-size:28px;font-weight:700;color:var(--vert)}
+.kpi .l{font-size:13px;color:var(--gris)}
+.muted{color:var(--gris);font-size:13px}
+ul.cons{padding-left:18px;margin:6px 0}
+@media print{
+  header,.banner,nav,.noprint,.panel.form{display:none!important}
+  main{padding:0}.tab{display:none!important}#tab-gen{display:block!important}
+  .labels{grid-template-columns:repeat(4,1fr)}
+  .label{break-inside:avoid;border:1px solid #999}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Valda QR</h1>
+  <span class="tag">Traçabilité · Authenticité · Fiches produits</span>
+</header>
+<div class="banner">Maquette de proposition, non officielle et non affiliée à Valdafrique – Laboratoires Canonne. Données produits reprises du site valdafrique.com ; registre de codes stocké localement pour la démo.</div>
+<nav>
+  <button class="on" data-t="cat">1. Catalogue</button>
+  <button data-t="gen">2. Générer les étiquettes QR</button>
+  <button data-t="scan">3. Scanner / Vérifier</button>
+  <button data-t="stats">4. Tableau de bord</button>
+</nav>
+
+<main>
+  <!-- CATALOGUE -->
+  <section id="tab-cat" class="tab on">
+    <div class="filters" id="filters"></div>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <!-- GENERATION -->
+  <section id="tab-gen" class="tab">
+    <div class="panel form">
+      <div class="row">
+        <div>
+          <label>Produit</label><select id="gProd"></select>
+          <label>Numéro de lot</label><input id="gLot" value="L2612A">
+          <label>Quantité d'étiquettes (max 60)</label><input id="gQty" type="number" min="1" max="60" value="12">
+        </div>
+        <div>
+          <label>Date de fabrication</label><input id="gFab" type="date">
+          <label>À consommer de préférence avant</label><input id="gDlu" type="date">
+          <label>URL de vérification (à configurer sur votre domaine)</label><input id="gUrl" value="https://www.valdafrique.com/verif?c=">
+        </div>
+      </div>
+      <button class="btn" id="gGo">Générer les codes uniques</button>
+      <button class="btn alt" onclick="window.print()">Imprimer la planche</button>
+      <p class="muted">Chaque étiquette porte un numéro de série unique enregistré dans le registre. Cliquez sur une étiquette pour simuler son scan par un client.</p>
+    </div>
+    <div class="labels" id="labels"></div>
+  </section>
+
+  <!-- SCAN -->
+  <section id="tab-scan" class="tab">
+    <div class="panel">
+      <div class="row">
+        <div>
+          <h3 style="margin-top:0">Scanner avec la caméra</h3>
+          <button class="btn" id="camBtn">Activer la caméra</button>
+          <div id="reader"></div>
+          <p class="muted" id="camMsg"></p>
+        </div>
+        <div>
+          <h3 style="margin-top:0">Ou saisir le code imprimé</h3>
+          <label>Code de série (ex. VDA-PEU28-L2612A-7K2Q9X)</label>
+          <input id="manual" placeholder="VDA-...">
+          <button class="btn" id="checkBtn">Vérifier</button>
+        </div>
+      </div>
+      <div id="scanResult"></div>
+    </div>
+  </section>
+
+  <!-- STATS -->
+  <section id="tab-stats" class="tab">
+    <div class="kpis" id="kpis"></div>
+    <div class="panel">
+      <h3 style="margin-top:0">Scans par produit</h3>
+      <table id="byProd"></table>
+    </div>
+    <div class="panel">
+      <h3 style="margin-top:0">Derniers scans</h3>
+      <table id="lastScans"></table>
+      <button class="btn alt" id="resetBtn">Réinitialiser la démo</button>
+    </div>
+  </section>
+</main>
+
+<div class="modal" id="modal"><div class="box"><button class="close" onclick="closeModal()">×</button><div id="modalBody"></div></div></div>
+
+<script>
+const PRODUCTS = [
+  // Pastilles
+  {sku:"PEU28",g:"Pastilles",n:"Pastilles Classique Menthe Eucalyptol",f:"Étui 28 g · sachet 5 g",d:"Gomme arabique, menthol et eucalyptol. Pour gorges sensibles et irritées, haleine fraîche.",c:["Laisser fondre lentement en bouche","Conserver au sec, à l'abri de la chaleur"]},
+  {sku:"PVD30",g:"Pastilles",n:"Pastilles Valdouce Bio Menthe Anis",f:"Boîte 30 g",d:"Version bio au menthol et à l'anis, au goût pensé pour les plus jeunes.",nw:1,c:["Laisser fondre lentement en bouche","Conserver au sec"]},
+  {sku:"PDT28",g:"Pastilles",n:"Pastilles Diet sans sucre",f:"Étui 28 g",d:"Menthol et eucalyptol, adaptées aux régimes sans sucre et hypocaloriques.",nw:1,c:["Adaptées aux régimes sans sucre","Conserver au sec"]},
+  {sku:"PAN28",g:"Pastilles",n:"Pastilles Ananas",f:"Étui 28 g · sachet 5 g",d:"Pastille à la gomme arabique du Sénégal, saveur ananas.",c:["Conserver au sec"]},
+  {sku:"PCI28",g:"Pastilles",n:"Pastilles Citron",f:"Étui 28 g · sachet 5 g",d:"Pastille à la gomme arabique, saveur citron.",c:["Conserver au sec"]},
+  {sku:"POR28",g:"Pastilles",n:"Pastilles Orange",f:"Étui 28 g · sachet 5 g",d:"Saveur d'agrume intense, à la gomme arabique.",c:["Conserver au sec"]},
+  {sku:"PFR28",g:"Pastilles",n:"Pastilles Fraise",f:"Étui 28 g · sachet 5 g",d:"Goût frais et agréable, à la gomme arabique.",c:["Conserver au sec"]},
+  {sku:"PTF28",g:"Pastilles",n:"Pastilles Tutti Frutti",f:"Étui 28 g · sachet 5 g",d:"Un cocktail de fruits à la gomme arabique.",c:["Conserver au sec"]},
+  {sku:"PGI",g:"Pastilles",n:"Pastilles Gingembre",f:"Format à préciser",d:"Pastille au gingembre.",nw:1,c:["Conserver au sec"]},
+  {sku:"PTA60",g:"Pastilles",n:"Pastilles Tamarin sans sucre",f:"60 pastilles",d:"Extrait naturel de tamarin, sans sucre, goût frais.",nw:1,c:["Conserver au sec"]},
+  {sku:"PMV",g:"Pastilles",n:"Pastilles multivitaminées",f:"Format à préciser",d:"Apport de vitamines et minéraux.",c:["Ne remplace pas une alimentation variée"]},
+  // Chewing-gum
+  {sku:"CGM15",g:"Chewing-gums",n:"Chewing Gum Valda Menthe",f:"Étui de 15",d:"Chewing-gum à la gomme arabique, saveur menthe.",nw:1,c:["Conserver au sec"]},
+  {sku:"CGS15",g:"Chewing-gums",n:"Chewing Gum Valda Menthe sans sucre",f:"Étui de 15",d:"Version sans sucre, à la gomme arabique.",nw:1,c:["Conserver au sec"]},
+  {sku:"CGF15",g:"Chewing-gums",n:"Chewing Gum Valda Fraise",f:"Étui de 15",d:"Chewing-gum à la gomme arabique, saveur fraise.",nw:1,c:["Conserver au sec"]},
+  // Yotox
+  {sku:"YLQ1L",g:"Insecticides Yotox",n:"YOTOX® Liquide",f:"1 L · 400 ml",d:"Insectes volants (mouches, moustiques, guêpes), parfum citron-citronnelle.",c:["Lire l'étiquette avant usage","Tenir hors de portée des enfants","Ne pas pulvériser sur les aliments"]},
+  {sku:"YSA520",g:"Insecticides Yotox",n:"YOTOX® Suractivé",f:"1 L · 520 ml",d:"Insectes volants et rampants, parfum lavande.",c:["Lire l'étiquette avant usage","Tenir hors de portée des enfants","Aérer après application"]},
+  {sku:"YMO520",g:"Insecticides Yotox",n:"YOTOX® Mouches",f:"520 ml",d:"Contre les mouches, parfum pomme, pour maisons, bureaux, hôtels.",nw:1,c:["Lire l'étiquette avant usage","Tenir hors de portée des enfants"]},
+  {sku:"YPL520",g:"Insecticides Yotox",n:"YOTOX® Plus",f:"520 ml",d:"Moustiques et rampants, nouvelle formule au citron.",c:["Lire l'étiquette avant usage","Tenir hors de portée des enfants"]},
+  {sku:"YSP10",g:"Insecticides Yotox",n:"YOTOX® Spirales",f:"Boîte de 10",d:"Protection d'environ 6 h dans les espaces peu ventilés.",c:["Ne jamais laisser brûler sans surveillance","Éloigner des matières inflammables"]},
+  {sku:"YKIT",g:"Insecticides Yotox",n:"Kit d'imprégnation de moustiquaires",f:"Kit",d:"Imprégnation et ré-imprégnation des moustiquaires.",c:["Suivre la notice pas à pas","Porter des gants"]},
+  {sku:"YCAF",g:"Insecticides Yotox",n:"YOTOX® Cafard",f:"Flacon 500 ml · pot 80 g",d:"Gamme liquide, pâte et aérosol contre les cafards.",c:["Lire l'étiquette avant usage","Tenir hors de portée des enfants"]},
+  {sku:"YLEN",g:"Insecticides Yotox",n:"Lotion répulsive enfant",f:"Flacon 100 ml",d:"Répulsif corporel pour enfants, protection d'au moins 6 h.",c:["Respecter l'âge minimum indiqué sur l'étiquette","Éviter les yeux et la bouche"]},
+  // Parapharmacie
+  {sku:"PYRO",g:"Parapharmacie",n:"Gamme Pyro Valda",f:"Voir conditionnements",d:"Gamme de parapharmacie Pyro Valda.",c:["Lire la notice"]},
+  {sku:"MENT",g:"Parapharmacie",n:"Gamme Mentho Valda",f:"Voir conditionnements",d:"Gamme de parapharmacie Mentho Valda.",c:["Lire la notice"]},
+];
+const P = Object.fromEntries(PRODUCTS.map(p=>[p.sku,p]));
+const SITE = "https://www.valdafrique.com/";
+
+// --- Registre (localStorage avec repli mémoire) ---
+let mem = {codes:{},scans:[]};
+function load(){try{const s=localStorage.getItem("valdaqr");if(s)mem=JSON.parse(s);}catch(e){}}
+function save(){try{localStorage.setItem("valdaqr",JSON.stringify(mem));}catch(e){}}
+load();
+
+// --- Navigation ---
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>show(b.dataset.t));
+function show(t){
+  document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x.dataset.t===t));
+  document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("on",x.id==="tab-"+t));
+  if(t==="stats")renderStats();
+  if(t!=="scan")stopCam();
+}
+
+// --- Catalogue ---
+const gammes=["Toutes",...new Set(PRODUCTS.map(p=>p.g))];
+let curG="Toutes";
+function renderFilters(){
+  document.getElementById("filters").innerHTML=gammes.map(g=>`<button class="chip ${g===curG?'on':''}" data-g="${g}">${g}</button>`).join("");
+  document.querySelectorAll(".chip").forEach(c=>c.onclick=()=>{curG=c.dataset.g;renderFilters();renderGrid();});
+}
+function renderGrid(){
+  const list=PRODUCTS.filter(p=>curG==="Toutes"||p.g===curG);
+  document.getElementById("grid").innerHTML=list.map(p=>`<div class="card" data-s="${p.sku}"><div class="g">${p.g}</div><h3>${p.n}${p.nw?'<span class="badge">Nouveau</span>':''}</h3><p>${p.f}</p></div>`).join("");
+  document.querySelectorAll(".card").forEach(c=>c.onclick=()=>openProduct(c.dataset.s));
+}
+function qr(el,text,size){el.innerHTML="";new QRCode(el,{text,width:size,height:size,correctLevel:QRCode.CorrectLevel.M});}
+function openProduct(sku){
+  const p=P[sku];
+  const url=SITE+"?produit="+sku;
+  document.getElementById("modalBody").innerHTML=`
+    <div class="g" style="color:var(--vert2);font-size:12px;font-weight:600;text-transform:uppercase">${p.g}</div>
+    <h2 style="margin:4px 0">${p.n}</h2><p class="muted">${p.f}</p><p>${p.d}</p>
+    <b>Conseils</b><ul class="cons">${p.c.map(x=>`<li>${x}</li>`).join("")}</ul>
+    <div class="row" style="align-items:center;margin-top:10px">
+      <div style="flex:0 0 auto;min-width:0"><div id="pq"></div></div>
+      <div><b>QR « fiche produit » (marketing)</b><p class="muted">Un code identique sur tous les emballages de cette référence : il ouvre la fiche produit, les promotions et les réseaux sociaux. Pour lutter contre la contrefaçon, utilisez plutôt les codes uniques de l'onglet 2.</p>
+      <code style="font-size:11px">${url}</code><br>
+      <button class="btn" onclick="downloadQR('pq','QR-${sku}.png')">Télécharger le QR (PNG)</button>
+      <button class="btn alt" onclick="closeModal();show('gen');document.getElementById('gProd').value='${sku}'">Codes uniques</button></div>
+    </div>`;
+  qr(document.getElementById("pq"),url,170);
+  document.getElementById("modal").classList.add("on");
+}
+function closeModal(){document.getElementById("modal").classList.remove("on");}
+function downloadQR(id,name){
+  const box=document.getElementById(id);const c=box.querySelector("canvas");const img=box.querySelector("img");
+  const a=document.createElement("a");a.download=name;a.href=c?c.toDataURL("image/png"):img.src;a.click();
+}
+
+// --- Génération ---
+const today=new Date();const iso=d=>d.toISOString().slice(0,10);
+document.getElementById("gFab").value=iso(today);
+const dl=new Date(today);dl.setFullYear(dl.getFullYear()+2);document.getElementById("gDlu").value=iso(dl);
+document.getElementById("gProd").innerHTML=PRODUCTS.map(p=>`<option value="${p.sku}">${p.g} – ${p.n}</option>`).join("");
+function rnd(n){const a="23456789ABCDEFGHJKLMNPQRSTUVWXYZ";let s="";const r=new Uint32Array(n);crypto.getRandomValues(r);for(const x of r)s+=a[x%a.length];return s;}
+document.getElementById("gGo").onclick=()=>{
+  const sku=gProd.value,lot=(gLot.value||"LOT").toUpperCase().replace(/[^A-Z0-9]/g,""),qty=Math.max(1,Math.min(60,+gQty.value||1));
+  const base=gUrl.value.trim(),wrap=document.getElementById("labels");wrap.innerHTML="";
+  for(let i=0;i<qty;i++){
+    const code=`VDA-${sku}-${lot}-${rnd(6)}`;
+    mem.codes[code]={sku,lot,fab:gFab.value,dlu:gDlu.value,created:Date.now(),scans:0};
+    const d=document.createElement("div");d.className="label";d.title="Cliquer pour simuler un scan client";
+    d.innerHTML=`<b>${P[sku].n}</b><div class="qr"></div><code>${code}</code><div>Lot ${lot} · DLUO ${gDlu.value}</div>`;
+    wrap.appendChild(d);qr(d.querySelector(".qr"),base+code,110);
+    d.onclick=()=>{show("scan");verify(base+code);};
+  }
+  save();
+};
+
+// --- Vérification ---
+function extract(txt){txt=(txt||"").trim();const m=txt.match(/VDA-[A-Z0-9]+-[A-Z0-9]+-[A-Z0-9]{6}/i);return m?m[0].toUpperCase():null;}
+function verify(raw){
+  const code=extract(raw),out=document.getElementById("scanResult");
+  if(!code){out.innerHTML=`<div class="result bad"><h3>Code non reconnu</h3><p>Ce QR ne correspond pas au format Valda. Ce produit pourrait ne pas être authentique.</p></div>`;log(null,"invalide");return;}
+  const rec=mem.codes[code];
+  if(!rec){out.innerHTML=`<div class="result bad"><h3>❌ Code inconnu : ${code}</h3><p>Ce numéro n'a jamais été émis. Attention, risque de contrefaçon. Signalez le point de vente au service client.</p></div>`;log(code,"inconnu");return;}
+  rec.scans++;const p=P[rec.sku];
+  const cls=rec.scans===1?"ok":rec.scans<=3?"warn":"bad";
+  const head=rec.scans===1?"✅ Produit authentique":rec.scans<=3?`⚠️ Code déjà vérifié ${rec.scans-1} fois`:`❌ Code vérifié ${rec.scans} fois, contrefaçon probable`;
+  const msg=rec.scans===1?"Merci d'avoir choisi un produit original. Ce code est vérifié pour la première fois.":rec.scans<=3?"C'est normal si vous l'avez déjà scanné vous-même. Sinon, l'emballage a pu être copié.":"Un même code scanné de nombreuses fois indique généralement des copies. Merci de signaler le point de vente.";
+  out.innerHTML=`<div class="result ${cls}"><h3>${head}</h3><p>${msg}</p>
+    <p><b>${p.n}</b> · ${p.f}<br><span class="muted">Lot ${rec.lot} · fabriqué le ${rec.fab} · DLUO ${rec.dlu} · série ${code}</span></p>
+    <p>${p.d}</p><b>Conseils</b><ul class="cons">${p.c.map(x=>`<li>${x}</li>`).join("")}</ul>
+    ${rec.scans===1?'<p>🎁 <b>+10 points fidélité</b> crédités (exemple de mécanique de récompense)</p>':''}</div>`;
+  log(code,cls==="ok"?"authentique":cls==="warn"?"re-scan":"alerte");save();
+}
+function log(code,status){mem.scans.unshift({code,sku:code&&mem.codes[code]?mem.codes[code].sku:null,status,t:Date.now()});mem.scans=mem.scans.slice(0,500);save();}
+document.getElementById("checkBtn").onclick=()=>verify(manual.value);
+manual.addEventListener("keydown",e=>{if(e.key==="Enter")verify(manual.value);});
+
+// --- Caméra ---
+let cam=null;
+document.getElementById("camBtn").onclick=async()=>{
+  const msg=document.getElementById("camMsg");
+  if(cam){stopCam();return;}
+  if(typeof Html5Qrcode==="undefined"){msg.textContent="Module de scan indisponible : utilisez la saisie manuelle.";return;}
+  try{
+    cam=new Html5Qrcode("reader");
+    await cam.start({facingMode:"environment"},{fps:10,qrbox:220},txt=>{verify(txt);stopCam();});
+    camBtn.textContent="Arrêter la caméra";msg.textContent="Visez le QR code de l'emballage.";
+  }catch(e){msg.textContent="Caméra non autorisée dans cet aperçu. Ouvrez la page dans un navigateur ou utilisez la saisie manuelle.";cam=null;}
+};
+function stopCam(){if(cam){cam.stop().catch(()=>{}).finally(()=>{try{cam.clear();}catch(e){}cam=null;});}const b=document.getElementById("camBtn");if(b)b.textContent="Activer la caméra";}
+
+// --- Stats ---
+function renderStats(){
+  const codes=Object.values(mem.codes),sc=mem.scans;
+  const k=[["Codes émis",codes.length],["Scans totaux",sc.length],["Authentiques (1er scan)",sc.filter(s=>s.status==="authentique").length],["Alertes contrefaçon",sc.filter(s=>s.status==="alerte"||s.status==="inconnu"||s.status==="invalide").length]];
+  kpis.innerHTML=k.map(([l,v])=>`<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join("");
+  const by={};codes.forEach(c=>{by[c.sku]=by[c.sku]||{e:0,s:0};by[c.sku].e++;by[c.sku].s+=c.scans;});
+  byProd.innerHTML="<tr><th>Produit</th><th>Codes émis</th><th>Scans</th><th>Taux de scan</th></tr>"+(Object.entries(by).map(([s,v])=>`<tr><td>${P[s].n}</td><td>${v.e}</td><td>${v.s}</td><td>${v.e?Math.round(100*Math.min(v.s,v.e)/v.e):0} %</td></tr>`).join("")||"<tr><td colspan=4 class='muted'>Aucun code généré pour l'instant.</td></tr>");
+  const lab={authentique:"✅ Authentique","re-scan":"⚠️ Re-scan",alerte:"❌ Alerte",inconnu:"❌ Inconnu",invalide:"❌ Invalide"};
+  lastScans.innerHTML="<tr><th>Date</th><th>Code</th><th>Produit</th><th>Statut</th></tr>"+(sc.slice(0,15).map(s=>`<tr><td>${new Date(s.t).toLocaleString("fr-FR")}</td><td><code>${s.code||"-"}</code></td><td>${s.sku?P[s.sku].n:"-"}</td><td>${lab[s.status]}</td></tr>`).join("")||"<tr><td colspan=4 class='muted'>Aucun scan.</td></tr>");
+}
+document.getElementById("resetBtn").onclick=()=>{mem={codes:{},scans:[]};save();renderStats();document.getElementById("labels").innerHTML="";};
+
+renderFilters();renderGrid();
+</script>
+</body>
+</html>

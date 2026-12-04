@@ -1,0 +1,162 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package sn.valda.marketing.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import sn.valda.marketing.data.AppViewModel
+import sn.valda.marketing.data.Config
+import sn.valda.marketing.ui.client.EspaceClient
+import sn.valda.marketing.ui.pro.EspacePro
+import sn.valda.marketing.ui.theme.OrValda
+import sn.valda.marketing.ui.theme.VertValda
+
+@Composable
+fun ValdaApp(lienEntrant: String?, onLienTraite: () -> Unit, vm: AppViewModel = viewModel()) {
+    var espace by rememberSaveable { mutableStateOf("choix") }
+    var ongletClient by rememberSaveable { mutableStateOf(0) }
+
+    // Un QR scanné avec l'appareil photo du téléphone ouvre directement le résultat.
+    LaunchedEffect(lienEntrant) {
+        if (lienEntrant != null) {
+            vm.verifier(lienEntrant)
+            espace = "client"
+            ongletClient = 1
+            onLienTraite()
+        }
+    }
+
+    when (espace) {
+        "client" -> EspaceClient(vm, ongletClient, { ongletClient = it }) { espace = "choix" }
+        "pro" -> EspacePro(vm) { vm.deconnecterPro(); espace = "choix" }
+        else -> EcranChoix(vm, onClient = { espace = "client" }, onPro = { espace = "pro" })
+    }
+}
+
+@Composable
+private fun EcranChoix(vm: AppViewModel, onClient: () -> Unit, onPro: () -> Unit) {
+    var dialoguePin by remember { mutableStateOf(false) }
+
+    Column(
+        Modifier.fillMaxSize().background(VertValda).padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text("Valda", color = Color.White, fontSize = 48.sp, fontWeight = FontWeight.Black)
+            Text("+", color = OrValda, fontSize = 48.sp, fontWeight = FontWeight.Black)
+        }
+        Text("Scanner · Vérifier · Gagner", color = Color.White.copy(alpha = 0.85f))
+        Spacer(Modifier.height(40.dp))
+        CarteChoix(Icons.Default.Person, "Je suis client",
+            "Vérifiez vos produits, gagnez des points, profitez des promos", onClient)
+        Spacer(Modifier.height(14.dp))
+        CarteChoix(Icons.Default.Storefront, "Espace professionnel",
+            "Commerciaux et revendeurs : commandes, stock, points de vente, QR", { dialoguePin = true })
+        Spacer(Modifier.height(30.dp))
+        Text("Démo non officielle", color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelSmall)
+    }
+
+    if (dialoguePin) {
+        var telephone by remember { mutableStateOf("221") }
+        var pin by remember { mutableStateOf("") }
+        var erreur by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { dialoguePin = false },
+            title = { Text("Accès professionnel") },
+            text = {
+                Column {
+                    if (vm.enLigne) {
+                        OutlinedTextField(
+                            value = telephone,
+                            onValueChange = { telephone = it.filter(Char::isDigit).take(15); erreur = null },
+                            label = { Text("Téléphone") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        )
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    OutlinedTextField(
+                        value = pin,
+                        onValueChange = { pin = it.filter(Char::isDigit).take(8); erreur = null },
+                        label = { Text("Code PIN") },
+                        singleLine = true,
+                        isError = erreur != null,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        erreur ?: if (vm.enLigne) "Compte créé par l'administrateur" else "PIN de démonstration : ${Config.PIN_PRO}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !vm.chargement, onClick = {
+                    vm.connexionPro(telephone, pin) { ok, msg ->
+                        if (ok) { dialoguePin = false; onPro() } else erreur = msg
+                    }
+                }) { Text(if (vm.chargement) "Connexion…" else "Entrer") }
+            },
+            dismissButton = { TextButton(onClick = { dialoguePin = false }) { Text("Annuler") } },
+        )
+    }
+}
+
+@Composable
+private fun CarteChoix(icone: ImageVector, titre: String, detail: String, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+    ) {
+        Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icone, null, tint = VertValda, modifier = Modifier.size(40.dp))
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text(titre, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
