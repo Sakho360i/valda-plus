@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Valda+ · Administration</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="hero petit">
+  <div class="wrap"><span class="logo">Valda<span>+</span></span> Administration <span id="qui" class="muted" style="color:#fff;opacity:.7"></span></div>
+</header>
+
+<main class="wrap">
+  <!-- Connexion -->
+  <section class="card" id="connexion" style="margin-top:22px;max-width:420px">
+    <h2>Connexion</h2>
+    <form id="formConnexion">
+      <div class="row"><input id="tel" placeholder="Téléphone (221XXXXXXXXX)" inputmode="numeric"></div>
+      <div class="row"><input id="pin" type="password" placeholder="PIN" inputmode="numeric"></div>
+      <button class="btn" type="submit">Se connecter</button>
+      <div id="msgConnexion" class="msg"></div>
+    </form>
+  </section>
+
+  <div id="espace" class="cache">
+    <div class="tabs">
+      <button data-t="stats" class="on">Tableau de bord</button>
+      <button data-t="lots">Lots de codes</button>
+      <button data-t="commandes">Commandes</button>
+      <button data-t="comptes">Commerciaux</button>
+      <button id="deco" style="margin-left:auto">Se déconnecter</button>
+    </div>
+
+    <section id="t-stats">
+      <div class="kpis" id="kpis"></div>
+      <h2>Campagnes QR</h2>
+      <div class="card"><table id="campagnes"></table></div>
+      <h2>Scans par ville</h2>
+      <div class="card"><table id="villes"></table></div>
+      <h2>Alertes récentes</h2>
+      <div class="card"><table id="alertes"></table></div>
+    </section>
+
+    <section id="t-lots" class="cache">
+      <div class="card">
+        <h2>Créer un lot de codes uniques</h2>
+        <p class="muted">Chaque code est enregistré : seul un code créé ici sera reconnu « authentique ». Téléchargez ensuite le fichier CSV pour l'imprimeur.</p>
+        <form id="formLot" class="row">
+          <select id="lotSku"></select>
+          <input id="lotNom" placeholder="Lot (ex. L2612A)" required style="max-width:180px">
+          <input id="lotQte" type="number" min="1" max="200000" value="100" style="max-width:140px">
+          <button class="btn" type="submit">Créer</button>
+        </form>
+        <div id="msgLot" class="msg"></div>
+      </div>
+      <h2>Lots créés</h2>
+      <div class="card"><table id="lots"></table></div>
+    </section>
+
+    <section id="t-commandes" class="cache">
+      <div class="card"><table id="commandes"></table></div>
+    </section>
+
+    <section id="t-comptes" class="cache">
+      <div class="card">
+        <h2>Créer un compte commercial</h2>
+        <form id="formCompte" class="row">
+          <input id="cNom" placeholder="Nom" required>
+          <input id="cTel" placeholder="Téléphone (221XXXXXXXXX)" required>
+          <input id="cPin" placeholder="PIN (4 à 8 chiffres)" required>
+          <select id="cRole" style="max-width:160px"><option value="commercial">Commercial</option><option value="admin">Admin</option></select>
+          <button class="btn" type="submit">Créer</button>
+        </form>
+        <div id="msgCompte" class="msg"></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fcfa = (n) => new Intl.NumberFormat('fr-FR').format(n) + ' FCFA';
+let jeton = sessionStorage.getItem('valda_jeton');
+let role = sessionStorage.getItem('valda_role');
+let produits = [];
+
+async function api(methode, chemin, corps) {
+  const r = await fetch(chemin, {
+    method: methode,
+    headers: { 'content-type': 'application/json', ...(jeton ? { authorization: 'Bearer ' + jeton } : {}) },
+    body: corps ? JSON.stringify(corps) : undefined,
+  });
+  if (r.status === 401) { deconnecter(); throw new Error('Session expirée, reconnectez-vous'); }
+  const type = r.headers.get('content-type') || '';
+  const d = type.includes('json') ? await r.json() : await r.blob();
+  if (!r.ok) throw new Error(d.erreur || 'Erreur ' + r.status);
+  return d;
+}
+
+function deconnecter() {
+  jeton = null; role = null;
+  sessionStorage.removeItem('valda_jeton'); sessionStorage.removeItem('valda_role');
+  document.getElementById('espace').classList.add('cache');
+  document.getElementById('connexion').classList.remove('cache');
+  document.getElementById('qui').textContent = '';
+}
+
+document.getElementById('formConnexion').onsubmit = async (e) => {
+  e.preventDefault();
+  const m = document.getElementById('msgConnexion');
+  m.textContent = 'Connexion…';
+  try {
+    const d = await api('POST', '/api/pro/connexion', { telephone: tel.value.trim(), pin: pin.value.trim() });
+    jeton = d.jeton; role = d.pro.role;
+    sessionStorage.setItem('valda_jeton', jeton); sessionStorage.setItem('valda_role', role);
+    sessionStorage.setItem('valda_nom', d.pro.nom);
+    m.textContent = '';
+    ouvrir();
+  } catch (err) { m.textContent = err.message; }
+};
+document.getElementById('deco').onclick = deconnecter;
+
+document.querySelectorAll('.tabs button[data-t]').forEach((b) => b.onclick = () => montrer(b.dataset.t));
+function montrer(t) {
+  document.querySelectorAll('.tabs button[data-t]').forEach((x) => x.classList.toggle('on', x.dataset.t === t));
+  ['stats', 'lots', 'commandes', 'comptes'].forEach((x) => document.getElementById('t-' + x).classList.toggle('cache', x !== t));
+  ({ stats: chargerStats, lots: chargerLots, commandes: chargerCommandes, comptes: () => {} })[t]();
+}
+
+async function ouvrir() {
+  document.getElementById('connexion').classList.add('cache');
+  document.getElementById('espace').classList.remove('cache');
+  document.getElementById('qui').textContent = '· ' + (sessionStorage.getItem('valda_nom') || '') + (role === 'admin' ? ' (admin)' : '');
+  document.querySelectorAll('[data-t="lots"],[data-t="comptes"]').forEach((b) => b.style.display = role === 'admin' ? '' : 'none');
+  produits = await fetch('/api/produits').then((r) => r.json()).catch(() => []);
+  document.getElementById('lotSku').innerHTML = produits.map((p) => `<option value="${esc(p.sku)}">${esc(p.nom)}</option>`).join('');
+  montrer('stats');
+}
+
+async function chargerStats() {
+  try {
+    const s = await api('GET', '/api/pro/stats');
+    const k = [['Scans', s.scans], ['Authentiques', s.authentiques], ['Alertes', s.alertes], ['Clients', s.clients],
+      ['Codes émis', s.codes_emis], ['Commandes', s.commandes], ['Chiffre commandes', fcfa(s.chiffre_commandes)], ['PDV visités (30 j)', s.pdv_visites_30j]];
+    document.getElementById('kpis').innerHTML = k.map(([l, v]) => `<div class="card kpi"><div class="v">${esc(v)}</div><div class="muted">${l}</div></div>`).join('');
+    document.getElementById('campagnes').innerHTML = '<tr><th>Campagne</th><th>Canal</th><th>Scans</th><th style="width:30%">Objectif</th></tr>' +
+      s.campagnes.map((c) => `<tr><td>${esc(c.nom)}</td><td>${esc(c.canal)}</td><td>${c.scans} / ${c.objectif}</td>
+        <td><div class="barre"><div style="width:${Math.min(100, Math.round(100 * c.scans / Math.max(1, c.objectif)))}%"></div></div></td></tr>`).join('');
+    document.getElementById('villes').innerHTML = '<tr><th>Ville</th><th>Scans</th></tr>' +
+      (s.par_ville.map((v) => `<tr><td>${esc(v.ville)}</td><td>${v.n}</td></tr>`).join('') || '<tr><td colspan="2" class="muted">Aucun scan</td></tr>');
+    document.getElementById('alertes').innerHTML = '<tr><th>Date</th><th>Produit</th><th>Code</th><th>Ville</th></tr>' +
+      (s.alertes_recentes.map((a) => `<tr><td>${esc(a.le)}</td><td>${esc(a.nom || 'QR inconnu')}</td><td><code>${esc(String(a.code).slice(0, 40))}</code></td><td>${esc(a.ville || '')}</td></tr>`).join('')
+        || '<tr><td colspan="4" class="muted">Aucune alerte</td></tr>');
+  } catch (e) { document.getElementById('kpis').innerHTML = `<p class="msg">${esc(e.message)}</p>`; }
+}
+
+async function chargerLots() {
+  try {
+    const lots = await api('GET', '/api/pro/lots');
+    document.getElementById('lots').innerHTML = '<tr><th>N°</th><th>Produit</th><th>Lot</th><th>Quantité</th><th>Scannés</th><th>Créé le</th><th></th></tr>' +
+      (lots.map((l) => `<tr><td>${l.id}</td><td>${esc((produits.find((p) => p.sku === l.sku) || {}).nom || l.sku)}</td><td>${esc(l.lot)}</td>
+        <td>${l.quantite}</td><td>${l.scannes}</td><td>${esc(l.cree_le)}</td>
+        <td><button class="btn alt" onclick="telecharger(${l.id})">CSV imprimeur</button></td></tr>`).join('')
+        || '<tr><td colspan="7" class="muted">Aucun lot</td></tr>');
+  } catch (e) { document.getElementById('lots').innerHTML = `<tr><td>${esc(e.message)}</td></tr>`; }
+}
+
+async function telecharger(id) {
+  try {
+    const blob = await api('GET', `/api/pro/lots/${id}/codes.csv`);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = `lot-${id}.csv`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  } catch (e) { alert(e.message); }
+}
+
+document.getElementById('formLot').onsubmit = async (e) => {
+  e.preventDefault();
+  const m = document.getElementById('msgLot');
+  m.textContent = 'Création…';
+  try {
+    const d = await api('POST', '/api/pro/lots', { sku: lotSku.value, lot: lotNom.value, quantite: Number(lotQte.value) });
+    m.innerHTML = `Lot n°${d.lot_id} créé : ${d.quantite} codes. Exemple : <code>${esc(d.apercu[0])}</code>`;
+    chargerLots();
+  } catch (err) { m.textContent = err.message; }
+};
+
+async function chargerCommandes() {
+  try {
+    const c = await api('GET', '/api/pro/commandes');
+    const statuts = ['nouvelle', 'validee', 'livree', 'annulee'];
+    document.getElementById('commandes').innerHTML = '<tr><th>N°</th><th>Date</th><th>Point de vente</th><th>Détail</th><th>Total</th><th>Statut</th></tr>' +
+      (c.map((x) => `<tr><td>${x.id}</td><td>${esc(x.cree_le)}</td><td>${esc(x.pdv_nom)}</td>
+        <td>${x.lignes.map((l) => `${l.quantite} × ${esc(l.nom)}`).join('<br>')}</td><td>${fcfa(x.total)}</td>
+        <td>${role === 'admin'
+          ? `<select onchange="changerStatut(${x.id}, this.value)">${statuts.map((s) => `<option ${s === x.statut ? 'selected' : ''}>${s}</option>`).join('')}</select>`
+          : esc(x.statut)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Aucune commande</td></tr>');
+  } catch (e) { document.getElementById('commandes').innerHTML = `<tr><td>${esc(e.message)}</td></tr>`; }
+}
+
+async function changerStatut(id, statut) {
+  try { await api('PATCH', `/api/pro/commandes/${id}`, { statut }); } catch (e) { alert(e.message); chargerCommandes(); }
+}
+
+document.getElementById('formCompte').onsubmit = async (e) => {
+  e.preventDefault();
+  const m = document.getElementById('msgCompte');
+  try {
+    const d = await api('POST', '/api/pro/comptes', { nom: cNom.value, telephone: cTel.value.trim(), pin: cPin.value.trim(), role: cRole.value });
+    m.textContent = `Compte créé pour ${d.nom} (${d.telephone}).`;
+    e.target.reset();
+  } catch (err) { m.textContent = err.message; }
+};
+
+if (jeton) ouvrir();
+</script>
+</body>
+</html>

@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Valda+ · Vérifiez vos produits</title>
+<link rel="stylesheet" href="/style.css">
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <div class="logo">Valda<span>+</span></div>
+    <p class="tag">Scanner · Vérifier · Gagner</p>
+    <p class="demo">Démonstration non officielle</p>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="card" id="verif">
+    <h2>Vérifier un produit</h2>
+    <p class="muted">Scannez le QR code unique imprimé sur l'étui ou le flacon, ou tapez le code.</p>
+    <div class="row">
+      <button class="btn" id="camBtn">📷 Scanner avec la caméra</button>
+    </div>
+    <div id="reader"></div>
+    <form id="formCode" class="row">
+      <input id="code" placeholder="VDA-PEU28-L2612A-XXXXXX" autocomplete="off">
+      <button class="btn" type="submit">Vérifier</button>
+    </form>
+    <div id="resultat"></div>
+  </section>
+
+  <section>
+    <h2>Promotions</h2>
+    <div id="promos" class="grid"></div>
+  </section>
+
+  <section>
+    <h2>Nos produits</h2>
+    <div class="chips" id="filtres"></div>
+    <div id="produits" class="grid"></div>
+  </section>
+
+  <section class="card center">
+    <h2>Gagnez des points avec l'application</h2>
+    <p class="muted">+10 points par pastille authentique, +20 par produit Yotox, des cadeaux à échanger et un jeu chaque jour.</p>
+    <a class="btn" href="https://github.com/Sakho360i/valda-plus/releases">Télécharger l'application Android</a>
+  </section>
+</main>
+
+<footer class="wrap muted">Valda+ · démo · <a href="/admin">Espace administrateur</a></footer>
+
+<script>
+const GAMMES = { PASTILLES: 'Pastilles', CHEWING: 'Chewing-gums', YOTOX: 'Insecticides Yotox', PARA: 'Parapharmacie' };
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let produits = [];
+let filtre = null;
+
+async function charger() {
+  try {
+    const [p, pr] = await Promise.all([fetch('/api/produits').then((r) => r.json()), fetch('/api/promos').then((r) => r.json())]);
+    produits = p;
+    document.getElementById('promos').innerHTML = pr.map((x) => `
+      <div class="card promo"><b>${esc(x.titre)}</b><p>${esc(x.detail)}</p>
+      <p class="muted">Code <b>${esc(x.code)}</b> · jusqu'au ${esc(x.jusquau)}</p></div>`).join('');
+    afficherFiltres();
+    afficherProduits();
+  } catch {
+    document.getElementById('produits').innerHTML = '<p class="muted">Le serveur démarre, rechargez la page dans quelques secondes.</p>';
+  }
+}
+
+function afficherFiltres() {
+  const g = [null, ...Object.keys(GAMMES)];
+  document.getElementById('filtres').innerHTML = g.map((k) =>
+    `<button class="chip ${k === filtre ? 'on' : ''}" data-g="${k ?? ''}">${k ? GAMMES[k] : 'Tous'}</button>`).join('');
+  document.querySelectorAll('.chip').forEach((b) => b.onclick = () => { filtre = b.dataset.g || null; afficherFiltres(); afficherProduits(); });
+}
+
+function afficherProduits() {
+  const liste = produits.filter((p) => !filtre || p.gamme === filtre);
+  document.getElementById('produits').innerHTML = liste.map((p) => `
+    <div class="card produit">
+      <div class="gamme g-${esc(p.gamme)}">${esc(GAMMES[p.gamme] || p.gamme)}</div>
+      <b>${esc(p.nom)}</b> ${p.nouveau ? '<span class="badge">Nouveau</span>' : ''}
+      <div class="muted">${esc(p.format)}</div>
+      <p>${esc(p.description)}</p>
+    </div>`).join('');
+}
+
+const VERDICTS = {
+  AUTHENTIQUE: ['ok', '✅ Produit authentique', "Code vérifié pour la première fois. Merci d'avoir choisi un produit original !"],
+  DEJA_SCANNE: ['warn', '⚠️ Code déjà vérifié', "Normal si vous l'avez déjà scanné. Sinon, l'emballage a peut-être été copié."],
+  SUSPECT: ['bad', '❌ Contrefaçon possible', "Ce code n'a pas été émis par Valda ou a été scanné trop souvent. Signalez le point de vente."],
+  INVALIDE: ['bad', '❌ QR non reconnu', "Ce QR code n'appartient pas à un produit Valda."],
+  QR_MARKETING: ['ok', 'ℹ️ Fiche produit', "Pour vérifier l'authenticité, scannez le code unique imprimé sur l'étui."],
+};
+
+async function verifier(code) {
+  const zone = document.getElementById('resultat');
+  zone.innerHTML = '<p class="muted">Vérification…</p>';
+  try {
+    const r = await fetch('/api/verifier', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code }) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.erreur || 'Erreur');
+    const [cls, titre, msg] = VERDICTS[d.verdict] || VERDICTS.INVALIDE;
+    const p = d.produit;
+    zone.innerHTML = `<div class="resultat ${cls}"><h3>${titre}${d.verdict === 'DEJA_SCANNE' ? ` (${d.nb_scans - 1} fois)` : ''}</h3><p>${msg}</p>
+      ${d.message ? `<p><b>${esc(d.message)}</b></p>` : ''}
+      ${p ? `<p><b>${esc(p.nom)}</b> · ${esc(p.format)}${d.lot ? ' · lot ' + esc(d.lot) : ''}</p>
+      <ul>${p.conseils.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}</div>`;
+  } catch (e) {
+    zone.innerHTML = `<div class="resultat bad"><p>${esc(e.message)}</p></div>`;
+  }
+}
+
+document.getElementById('formCode').onsubmit = (e) => {
+  e.preventDefault();
+  const v = document.getElementById('code').value.trim();
+  if (v) verifier(v);
+};
+
+let cam = null;
+document.getElementById('camBtn').onclick = async () => {
+  const btn = document.getElementById('camBtn');
+  if (cam) { await cam.stop().catch(() => {}); cam = null; btn.textContent = '📷 Scanner avec la caméra'; return; }
+  if (typeof Html5Qrcode === 'undefined') { alert('Module de scan non chargé, utilisez la saisie du code.'); return; }
+  cam = new Html5Qrcode('reader');
+  try {
+    await cam.start({ facingMode: 'environment' }, { fps: 10, qrbox: 230 }, async (txt) => {
+      await cam.stop().catch(() => {}); cam = null; btn.textContent = '📷 Scanner avec la caméra';
+      verifier(txt);
+    });
+    btn.textContent = '✖ Arrêter la caméra';
+  } catch {
+    cam = null;
+    document.getElementById('resultat').innerHTML = '<p class="muted">Caméra non autorisée : tapez le code à la place.</p>';
+  }
+};
+
+// Lien ouvert depuis un QR : /verif?c=VDA-...
+const c = new URLSearchParams(location.search).get('c');
+if (c) { document.getElementById('code').value = c; verifier(c); }
+charger();
+</script>
+</body>
+</html>

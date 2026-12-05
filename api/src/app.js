@@ -1,4 +1,6 @@
 import express from 'express';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { randomInt } from 'node:crypto';
 import { signer, hacher, comparer, lireJeton, exiger, limiteur } from './auth.js';
 import { extraire, estSigne, generer, skuMarketing, nettoyerLot, aleatoire } from './codes.js';
@@ -323,6 +325,12 @@ export function creerApp(db, config) {
       alertes_recentes: q("SELECT s.code, s.ville, s.le, p.nom FROM scans s LEFT JOIN produits p ON p.sku = s.sku WHERE s.verdict IN ('SUSPECT','INVALIDE') ORDER BY s.id DESC LIMIT 20").all(),
     });
   }));
+
+  // ------------------------------------------------------------------ Pages web
+  const dossierPublic = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'public');
+  app.use(express.static(dossierPublic, { maxAge: '1h' }));
+  app.get('/admin', (_req, res) => res.sendFile(join(dossierPublic, 'admin.html')));
+  app.get('/verif', (_req, res) => res.sendFile(join(dossierPublic, 'index.html')));
 
   // ------------------------------------------------------------------ Erreurs
   app.use((_req, res) => res.status(404).json({ erreur: 'Introuvable' }));

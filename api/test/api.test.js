@@ -171,3 +171,13 @@ test('jeton falsifié refusé', async () => {
   const r = await api('GET', '/api/moi', null, 'abc.def.ghi');
   assert.equal(r.statut, 401);
 });
+
+test('pages web', async () => {
+  for (const chemin of ['/', '/admin', '/verif?c=VDA-X', '/style.css']) {
+    const r = await fetch(base + chemin);
+    assert.equal(r.status, 200, chemin);
+  }
+  const accueil = await (await fetch(base + '/')).text();
+  assert.match(accueil, /Vérifier un produit/);
+  assert.equal((await fetch(base + '/inexistant')).status, 404);
+});
