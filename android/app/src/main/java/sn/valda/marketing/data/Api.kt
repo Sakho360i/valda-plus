@@ -18,6 +18,9 @@ object Api {
 
     val active: Boolean get() = Config.API_URL.isNotBlank()
 
+    /** En-têtes envoyés à chaque appel (identifiant anonyme de l'appareil, version…). */
+    @Volatile var enTetes: Map<String, String> = emptyMap()
+
     private suspend fun appel(methode: String, chemin: String, corps: JSONObject?, jeton: String?): String =
         withContext(Dispatchers.IO) {
             val cnx = URL(Config.API_URL.trimEnd('/') + chemin).openConnection() as HttpURLConnection
@@ -26,6 +29,7 @@ object Api {
                 cnx.connectTimeout = 10_000
                 cnx.readTimeout = 15_000
                 cnx.setRequestProperty("Accept", "application/json")
+                enTetes.forEach { (cle, valeur) -> cnx.setRequestProperty(cle, valeur) }
                 if (jeton != null) cnx.setRequestProperty("Authorization", "Bearer $jeton")
                 if (corps != null) {
                     cnx.doOutput = true

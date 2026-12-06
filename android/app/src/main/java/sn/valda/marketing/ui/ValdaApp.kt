@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -89,6 +90,13 @@ fun ValdaApp(lienEntrant: String?, onLienTraite: () -> Unit, vm: AppViewModel = 
     var dialogueAdmin by remember { mutableStateOf(false) }
 
     when {
+        etat != null && etat.appareilBloque -> EcranBlocage(
+            icone = Icons.Default.Block,
+            titre = "Appareil bloqué",
+            message = "Cet appareil a été bloqué par l'administrateur. Contactez Valda pour plus d'informations.",
+            bouton = "Réessayer",
+            onBouton = { vm.verifierEtatAppli() },
+        )
         // Le super administrateur connecté n'est pas bloqué : il peut rouvrir avec l'interrupteur.
         etat != null && etat.maintenance && !vm.estSuperAdmin -> EcranBlocage(
             icone = Icons.Default.Build,

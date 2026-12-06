@@ -18,10 +18,10 @@ before(async () => {
 });
 after(() => serveur.close());
 
-async function api(methode, chemin, corps, jeton) {
+async function api(methode, chemin, corps, jeton, entetes = {}) {
   const r = await fetch(base + chemin, {
     method: methode,
-    headers: { 'content-type': 'application/json', ...(jeton ? { authorization: `Bearer ${jeton}` } : {}) },
+    headers: { 'content-type': 'application/json', ...(jeton ? { authorization: `Bearer ${jeton}` } : {}), ...entetes },
     body: corps ? JSON.stringify(corps) : undefined,
   });
   const type = r.headers.get('content-type') ?? '';
@@ -270,4 +270,43 @@ test('migration et resynchronisation du super admin', async () => {
   assert.equal(roles['221700000001'], 'superadmin');
   assert.equal(roles['221700000009'], 'admin');
   db.close();
+});
+
+test('registre des appareils et blocage', async () => {
+  const sup = (await api('POST', '/api/pro/connexion', { telephone: '221770000000', pin: '1942' })).corps.jeton;
+  const tel = { 'x-appareil-id': 'a1b2c3d4-0000-4000-8000-000000000001', 'x-appareil-modele': encodeURIComponent('Samsung Galaxy A15'),
+    'x-appareil-android': '14', 'x-app-version': '5', 'x-app-version-nom': '1.4', 'x-appareil-ville': encodeURIComponent('Thiès') };
+  const jClient = await connecterClient('221776543210');
+  assert.equal((await api('GET', '/api/moi', null, jClient, tel)).statut, 200);
+  // Un identifiant invalide est ignoré
+  assert.equal((await api('GET', '/api/produits', null, null, { 'x-appareil-id': "x'; DROP" })).statut, 200);
+
+  let r = (await api('GET', '/api/pro/appareils?jours=7', null, sup)).corps;
+  const a = r.appareils.find((x) => x.id === tel['x-appareil-id']);
+  assert.equal(a.modele, 'Samsung Galaxy A15');
+  assert.equal(a.ville, 'Thiès');
+  assert.equal(a.version_app, 5);
+  assert.equal(a.client_telephone, '221776543210');
+  assert.ok(r.actifs.jour >= 1);
+  assert.ok(r.versions.some((v) => v.version === '1.4'));
+
+  // La ville de l'appareil sert à la vérification des codes
+  const lot = (await api('POST', '/api/pro/lots', { sku: 'PEU28', lot: 'APP', quantite: 1 }, sup)).corps.apercu[0];
+  await api('POST', '/api/verifier', { code: lot }, jClient, tel);
+  const stats = (await api('GET', '/api/pro/stats', null, sup)).corps;
+  assert.ok(stats.par_ville.some((v) => v.ville === 'Thiès'));
+
+  // Blocage : tout est refusé sauf /api/config qui le signale
+  assert.equal((await api('PATCH', `/api/pro/appareils/${tel['x-appareil-id']}`, { bloque: true }, sup)).statut, 200);
+  r = await api('POST', '/api/verifier', { code: lot }, jClient, tel);
+  assert.equal(r.statut, 403);
+  assert.equal(r.corps.appareil_bloque, true);
+  assert.equal((await api('GET', '/api/config', null, null, tel)).corps.appareil_bloque, true);
+  assert.equal((await api('GET', '/api/config')).corps.appareil_bloque, false);
+  // Le même compte sur un autre téléphone n'est pas bloqué
+  assert.equal((await api('GET', '/api/moi', null, jClient, { 'x-appareil-id': 'autre-appareil-0002' })).statut, 200);
+  await api('PATCH', `/api/pro/appareils/${tel['x-appareil-id']}`, { bloque: false }, sup);
+  assert.equal((await api('GET', '/api/moi', null, jClient, tel)).statut, 200);
+  // Réservé aux administrateurs
+  assert.equal((await api('GET', '/api/pro/appareils', null, jClient)).statut, 403);
 });

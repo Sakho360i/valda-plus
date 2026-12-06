@@ -36,6 +36,39 @@ export function creerApp(db, config) {
 
   // En maintenance, l'API publique et l'espace client sont fermés ; l'espace pro reste ouvert
   // pour que l'administrateur puisse travailler et rouvrir l'application.
+  // ------------------------------------------------------------------ Registre des appareils
+  // L'application envoie un identifiant anonyme (généré à l'installation) et quelques informations
+  // techniques. Aucune adresse IP ni position GPS n'est enregistrée.
+  const ID_APPAREIL = /^[A-Za-z0-9-]{8,64}$/;
+  const enTete = (req, nom, max) => {
+    const v = req.get(nom);
+    if (!v) return null;
+    try { return decodeURIComponent(v).slice(0, max); } catch { return String(v).slice(0, max); }
+  };
+  const majAppareil = q(`INSERT INTO appareils (id, modele, android, version_app, version_nom, ville, client_id, pro_id)
+    VALUES (?,?,?,?,?,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET modele = excluded.modele, android = excluded.android, version_app = excluded.version_app,
+      version_nom = excluded.version_nom, ville = COALESCE(excluded.ville, appareils.ville),
+      client_id = COALESCE(excluded.client_id, appareils.client_id), pro_id = COALESCE(excluded.pro_id, appareils.pro_id),
+      dernier_vu = datetime('now')`);
+
+  app.use('/api', (req, res, next) => {
+    const id = req.get('x-appareil-id');
+    req.appareil = null;
+    if (!id || !ID_APPAREIL.test(id)) return next();
+    const version = Number(req.get('x-app-version'));
+    majAppareil.run(id, enTete(req, 'x-appareil-modele', 80), enTete(req, 'x-appareil-android', 20),
+      Number.isInteger(version) ? version : null, enTete(req, 'x-app-version-nom', 20), enTete(req, 'x-appareil-ville', 60),
+      req.auth?.role === 'client' ? req.auth.id : null,
+      req.auth && req.auth.role !== 'client' ? req.auth.id : null);
+    req.appareil = q('SELECT id, bloque FROM appareils WHERE id = ?').get(id);
+    // Un appareil bloqué ne peut plus rien faire, sauf lire /api/config pour afficher l'écran de blocage.
+    if (req.appareil?.bloque && req.path !== '/config') {
+      return res.status(403).json({ erreur: "Cet appareil a été bloqué par l'administrateur. Contactez Valda.", appareil_bloque: true });
+    }
+    next();
+  });
+
   app.use('/api', (req, res, next) => {
     const libre = req.path === '/config' || req.path === '/sante' || req.path.startsWith('/pro/');
     if (libre) return next();
@@ -58,8 +91,8 @@ export function creerApp(db, config) {
   // ------------------------------------------------------------------ Public
   app.get('/api/sante', (_req, res) => res.json({ ok: true }));
 
-  app.get('/api/config', route((_req, res) => {
-    res.set('cache-control', 'no-store').json(lireReglages());
+  app.get('/api/config', route((req, res) => {
+    res.set('cache-control', 'no-store').json({ ...lireReglages(), appareil_bloque: !!req.appareil?.bloque });
   }));
 
   app.get('/api/produits', route((_req, res) => {
@@ -109,7 +142,7 @@ export function creerApp(db, config) {
 
   app.post('/api/verifier', limiteScan, route((req, res) => {
     const brut = String(req.body?.code ?? '').trim();
-    const ville = req.body?.ville ? String(req.body.ville).slice(0, 60) : null;
+    const ville = req.body?.ville ? String(req.body.ville).trim().slice(0, 60) || null : enTete(req, 'x-appareil-ville', 60);
     const clientId = req.auth?.role === 'client' ? req.auth.id : null;
 
     const repondre = (verdict, extra = {}) => {
@@ -267,6 +300,33 @@ export function creerApp(db, config) {
     if (actif !== undefined) q('UPDATE pros SET actif = ? WHERE id = ?').run(actif ? 1 : 0, cible.id);
     const p = q('SELECT id, telephone, nom, role, actif FROM pros WHERE id = ?').get(cible.id);
     res.json({ ...p, actif: !!p.actif });
+  }));
+
+  // ------------------------------------------------------------------ Appareils (administrateurs)
+  app.get('/api/pro/appareils', admin, route((req, res) => {
+    const jours = Math.min(Math.max(Number(req.query.jours) || 30, 1), 365);
+    const compte = (j) => q(`SELECT COUNT(*) AS n FROM appareils WHERE dernier_vu >= datetime('now', ?)`).get(`-${j} days`).n;
+    const liste = q(`
+      SELECT a.*, c.telephone AS client_telephone, p.nom AS pro_nom, p.role AS pro_role
+      FROM appareils a
+      LEFT JOIN clients c ON c.id = a.client_id
+      LEFT JOIN pros p ON p.id = a.pro_id
+      WHERE a.dernier_vu >= datetime('now', ?) OR a.bloque = 1
+      ORDER BY a.dernier_vu DESC LIMIT 1000`).all(`-${jours} days`);
+    res.json({
+      actifs: { jour: compte(1), semaine: compte(7), mois: compte(30) },
+      total: q('SELECT COUNT(*) AS n FROM appareils').get().n,
+      bloques: q('SELECT COUNT(*) AS n FROM appareils WHERE bloque = 1').get().n,
+      versions: q(`SELECT COALESCE(version_nom, '?') AS version, version_app, COUNT(*) AS n FROM appareils
+        WHERE dernier_vu >= datetime('now', ?) GROUP BY version_app, version_nom ORDER BY version_app DESC`).all(`-${jours} days`),
+      appareils: liste.map((a) => ({ ...a, bloque: !!a.bloque })),
+    });
+  }));
+
+  app.patch('/api/pro/appareils/:id', admin, route((req, res) => {
+    const r = q('UPDATE appareils SET bloque = ? WHERE id = ?').run(req.body?.bloque ? 1 : 0, req.params.id);
+    if (!r.changes) return res.status(404).json({ erreur: 'Appareil introuvable' });
+    res.json({ ok: true });
   }));
 
   app.put('/api/pro/config', superadmin, route((req, res) => {

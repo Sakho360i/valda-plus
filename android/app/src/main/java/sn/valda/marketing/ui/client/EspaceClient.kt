@@ -302,6 +302,9 @@ private fun Fidelite(vm: AppViewModel) {
                 }
             }
         }
+        if (vm.enLigne) {
+            item { CarteVille(vm) }
+        }
         item { Titre("Comment gagner des points") }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -329,6 +332,28 @@ private fun Fidelite(vm: AppViewModel) {
         if (vm.bons.isNotEmpty()) {
             item { Titre("Mes bons (à présenter au revendeur)") }
             items(vm.bons) { b -> Text("🎟 $b", Modifier.padding(vertical = 4.dp)) }
+        }
+    }
+}
+
+/** Ville facultative, envoyée avec les vérifications (pas de GPS). */
+@Composable
+private fun CarteVille(vm: AppViewModel) {
+    var saisie by rememberSaveable { mutableStateOf(vm.ville) }
+    var info by remember { mutableStateOf<String?>(null) }
+    Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Ma ville (facultatif)", fontWeight = FontWeight.Bold)
+            Text("Elle aide Valda à repérer les zones où circulent des contrefaçons. Votre position GPS n'est jamais utilisée.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = saisie, onValueChange = { saisie = it.take(60); info = null },
+                    placeholder = { Text("Ex. Dakar, Thiès, Touba…") }, singleLine = true, modifier = Modifier.weight(1f),
+                )
+                Button(onClick = { vm.definirVille(saisie); info = "Enregistré" }, enabled = saisie.trim() != vm.ville) { Text("OK") }
+            }
+            info?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = VertValda) }
         }
     }
 }

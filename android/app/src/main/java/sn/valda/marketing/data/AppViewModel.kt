@@ -17,6 +17,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.random.Random
+import android.os.Build
+import androidx.core.content.pm.PackageInfoCompat
+import java.net.URLEncoder
+import java.util.UUID
 
 /**
  * État de l'application.
@@ -72,9 +76,47 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var statsServeur by mutableStateOf<StatsServeur?>(null)
         private set
 
+    /** Ville indiquée par l'utilisateur (facultative) : aide à repérer les zones de contrefaçon. */
+    var ville by mutableStateOf(prefs.getString("ville", "") ?: "")
+        private set
+
     init {
+        preparerEnTetes()
         if (enLigne && clientConnecte) rafraichirCompte()
     }
+
+    /** Identifiant anonyme créé une seule fois, à la première ouverture de l'application. */
+    private fun preparerEnTetes() {
+        val id = prefs.getString("appareil_id", null) ?: UUID.randomUUID().toString().also {
+            prefs.edit().putString("appareil_id", it).apply()
+        }
+        val app = getApplication<Application>()
+        val info = runCatching { app.packageManager.getPackageInfo(app.packageName, 0) }.getOrNull()
+        val code = info?.let { PackageInfoCompat.getLongVersionCode(it) } ?: 0L
+        val enc = { v: String -> URLEncoder.encode(v, "UTF-8") }
+        Api.enTetes = buildMap {
+            put("X-Appareil-Id", id)
+            put("X-Appareil-Modele", enc("${Build.MANUFACTURER} ${Build.MODEL}".trim()))
+            put("X-Appareil-Android", enc(Build.VERSION.RELEASE ?: ""))
+            put("X-App-Version", code.toString())
+            put("X-App-Version-Nom", enc(info?.versionName ?: ""))
+            if (ville.isNotBlank()) put("X-Appareil-Ville", enc(ville))
+        }
+    }
+
+    fun definirVille(nouvelle: String) {
+        ville = nouvelle.trim().take(60)
+        prefs.edit().putString("ville", ville).apply()
+        preparerEnTetes()
+    }
+
+    private fun etatDepuisJson(j: JSONObject) = EtatAppli(
+        maintenance = j.optBoolean("maintenance"),
+        message = j.optString("message"),
+        versionMin = j.optInt("version_min", 1),
+        lienMaj = if (j.isNull("lien_maj")) "" else j.optString("lien_maj"),
+        appareilBloque = j.optBoolean("appareil_bloque"),
+    )
 
     private fun lancer(bloc: suspend () -> Unit) {
         viewModelScope.launch {
@@ -106,12 +148,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!enLigne) return
         viewModelScope.launch {
             runCatching { Api.objet("GET", "/api/config") }.onSuccess { j ->
-                etatAppli = EtatAppli(
-                    maintenance = j.optBoolean("maintenance"),
-                    message = j.optString("message"),
-                    versionMin = j.optInt("version_min", 1),
-                    lienMaj = if (j.isNull("lien_maj")) "" else j.optString("lien_maj"),
-                )
+                etatAppli = etatDepuisJson(j)
             }
         }
     }
@@ -124,12 +161,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val corps = JSONObject().put("maintenance", actif)
                 if (message.isNotBlank()) corps.put("message", message)
                 val j = Api.objet("PUT", "/api/pro/config", corps, jeton)
-                etatAppli = EtatAppli(
-                    maintenance = j.optBoolean("maintenance"),
-                    message = j.optString("message"),
-                    versionMin = j.optInt("version_min", 1),
-                    lienMaj = if (j.isNull("lien_maj")) "" else j.optString("lien_maj"),
-                )
+                etatAppli = etatDepuisJson(j)
                 onFait(if (actif) "Application mise en maintenance" else "Application rouverte")
             } catch (e: Exception) {
                 onFait(if (e is ApiErreur && e.statut == 403) "Réservé au super administrateur" else messageErreur(e))
@@ -146,12 +178,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         lancer {
             val r = try {
-                val j = Api.objet("POST", "/api/verifier", JSONObject().put("code", code), jetonClient)
+                val corps = JSONObject().put("code", code)
+                if (ville.isNotBlank()) corps.put("ville", ville)
+                val j = Api.objet("POST", "/api/verifier", corps, jetonClient)
                 if (!j.isNull("solde")) points = j.getInt("solde")
                 resultatDepuisJson(j)
             } catch (e: Exception) {
                 if (e is ApiErreur && e.statut == 401) deconnecterClient()
-                if (e is ApiErreur && e.statut == 503) verifierEtatAppli()
+                if (e is ApiErreur && (e.statut == 503 || e.statut == 403)) verifierEtatAppli()
                 analyserHorsLigne(code, messageErreur(e))
             }
             publier(r)

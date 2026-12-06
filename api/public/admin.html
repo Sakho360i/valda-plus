@@ -30,6 +30,7 @@
       <button data-t="lots">Lots de codes</button>
       <button data-t="commandes">Commandes</button>
       <button data-t="comptes">Comptes</button>
+      <button data-t="appareils">Appareils</button>
       <button data-t="appli">Application</button>
       <button id="deco" style="margin-left:auto">Se déconnecter</button>
     </div>
@@ -64,6 +65,23 @@
       <div class="card"><table id="commandes"></table></div>
     </section>
 
+    <section id="t-appareils" class="cache">
+      <div class="kpis" id="kpisAppareils"></div>
+      <div class="row" style="margin-top:16px;align-items:center">
+        <span class="muted">Afficher les appareils actifs depuis</span>
+        <select id="joursAppareils" style="max-width:160px;flex:0">
+          <option value="1">24 heures</option><option value="7">7 jours</option>
+          <option value="30" selected>30 jours</option><option value="365">1 an</option>
+        </select>
+      </div>
+      <h2>Versions de l'application</h2>
+      <div class="card"><table id="versions"></table></div>
+      <h2>Appareils</h2>
+      <p class="muted">Identifiant anonyme créé à l'installation. Aucune position GPS ni adresse IP n'est enregistrée ;
+        la ville est celle indiquée par l'utilisateur. Un appareil bloqué ne peut plus utiliser l'application, quel que soit le compte.</p>
+      <div class="card" style="overflow-x:auto"><table id="appareils"></table></div>
+    </section>
+
     <section id="t-appli" class="cache">
       <div class="card">
         <h2>Mode maintenance</h2>
@@ -80,7 +98,7 @@
       <div class="card" style="margin-top:16px">
         <h2>Mise à jour obligatoire</h2>
         <p class="muted">Les téléphones dont la version est inférieure à ce numéro doivent installer la nouvelle version avant de continuer.
-          Version actuelle de l'APK : <b>4</b>.</p>
+          Version actuelle de l'APK : <b>5</b>.</p>
         <div class="row">
           <input id="versionMin" type="number" min="1" style="max-width:140px">
           <input id="lienMaj" placeholder="Lien de téléchargement de l'APK (https://…)">
@@ -156,8 +174,8 @@ document.getElementById('deco').onclick = deconnecter;
 document.querySelectorAll('.tabs button[data-t]').forEach((b) => b.onclick = () => montrer(b.dataset.t));
 function montrer(t) {
   document.querySelectorAll('.tabs button[data-t]').forEach((x) => x.classList.toggle('on', x.dataset.t === t));
-  ['stats', 'lots', 'commandes', 'comptes', 'appli'].forEach((x) => document.getElementById('t-' + x).classList.toggle('cache', x !== t));
-  ({ stats: chargerStats, lots: chargerLots, commandes: chargerCommandes, comptes: chargerComptes, appli: chargerAppli })[t]();
+  ['stats', 'lots', 'commandes', 'comptes', 'appareils', 'appli'].forEach((x) => document.getElementById('t-' + x).classList.toggle('cache', x !== t));
+  ({ stats: chargerStats, lots: chargerLots, commandes: chargerCommandes, comptes: chargerComptes, appareils: chargerAppareils, appli: chargerAppli })[t]();
 }
 
 async function ouvrir() {
@@ -168,7 +186,7 @@ async function ouvrir() {
     ? '· ⭐ Super administrateur'
     : '· ' + (sessionStorage.getItem('valda_nom') || '') + (libelles[role] || '');
   const estAdmin = role === 'admin' || role === 'superadmin';
-  document.querySelectorAll('[data-t="lots"],[data-t="comptes"]').forEach((b) => b.style.display = estAdmin ? '' : 'none');
+  document.querySelectorAll('[data-t="lots"],[data-t="comptes"],[data-t="appareils"]').forEach((b) => b.style.display = estAdmin ? '' : 'none');
   document.querySelector('[data-t="appli"]').style.display = role === 'superadmin' ? '' : 'none';
   document.querySelectorAll('.superSeul').forEach((x) => x.style.display = role === 'superadmin' ? '' : 'none');
   produits = await fetch('/api/produits').then((r) => r.json()).catch(() => []);
@@ -251,6 +269,43 @@ document.getElementById('formCompte').onsubmit = async (e) => {
     chargerComptes();
   } catch (err) { m.textContent = err.message; }
 };
+
+function depuis(date) {
+  const d = new Date(String(date).replace(' ', 'T') + 'Z');
+  const min = Math.round((Date.now() - d) / 60000);
+  if (min < 2) return "à l'instant";
+  if (min < 60) return `il y a ${min} min`;
+  if (min < 1440) return `il y a ${Math.round(min / 60)} h`;
+  return `il y a ${Math.round(min / 1440)} j`;
+}
+async function chargerAppareils() {
+  try {
+    const d = await api('GET', '/api/pro/appareils?jours=' + document.getElementById('joursAppareils').value);
+    const k = [['Actifs 24 h', d.actifs.jour], ['Actifs 7 jours', d.actifs.semaine], ['Actifs 30 jours', d.actifs.mois],
+      ['Total enregistrés', d.total], ['Bloqués', d.bloques]];
+    document.getElementById('kpisAppareils').innerHTML = k.map(([l, v]) => `<div class="card kpi"><div class="v">${v}</div><div class="muted">${l}</div></div>`).join('');
+    const totalV = d.versions.reduce((s, v) => s + v.n, 0) || 1;
+    document.getElementById('versions').innerHTML = '<tr><th>Version</th><th>Appareils</th><th style="width:40%"></th></tr>' +
+      (d.versions.map((v) => `<tr><td>${esc(v.version)} <span class="muted">(${v.version_app ?? '?'})</span></td><td>${v.n}</td>
+        <td><div class="barre"><div style="width:${Math.round(100 * v.n / totalV)}%"></div></div></td></tr>`).join('')
+        || '<tr><td colspan="3" class="muted">Aucun appareil sur la période</td></tr>');
+    const compte = (a) => a.pro_nom ? `${esc(a.pro_nom)} <span class="muted">(${esc(ROLES[a.pro_role] || a.pro_role)})</span>`
+      : a.client_telephone ? `Client ${esc(a.client_telephone)}` : '<span class="muted">Non connecté</span>';
+    document.getElementById('appareils').innerHTML =
+      '<tr><th>Dernière activité</th><th>Modèle</th><th>Android</th><th>Version</th><th>Compte</th><th>Ville</th><th>Depuis</th><th></th></tr>' +
+      (d.appareils.map((a) => `<tr style="${a.bloque ? 'background:#fdecea' : ''}">
+        <td>${depuis(a.dernier_vu)}</td><td>${esc(a.modele || '?')}</td><td>${esc(a.android || '?')}</td>
+        <td>${esc(a.version_nom || '?')}</td><td>${compte(a)}</td><td>${esc(a.ville || '')}</td>
+        <td class="muted">${esc(String(a.premier_vu).slice(0, 10))}</td>
+        <td><button class="btn alt" onclick="bloquerAppareil('${esc(a.id)}', ${!a.bloque})">${a.bloque ? 'Débloquer' : 'Bloquer'}</button></td></tr>`).join('')
+        || '<tr><td colspan="8" class="muted">Aucun appareil sur la période</td></tr>');
+  } catch (e) { document.getElementById('kpisAppareils').innerHTML = `<p class="msg">${esc(e.message)}</p>`; }
+}
+async function bloquerAppareil(id, bloque) {
+  if (bloque && !confirm("Bloquer cet appareil ? L'application ne fonctionnera plus sur ce téléphone.")) return;
+  try { await api('PATCH', `/api/pro/appareils/${encodeURIComponent(id)}`, { bloque }); chargerAppareils(); } catch (e) { alert(e.message); }
+}
+document.getElementById('joursAppareils').onchange = chargerAppareils;
 
 const ROLES = { superadmin: '⭐ Super administrateur', admin: 'Administrateur', commercial: 'Commercial' };
 async function chargerComptes() {

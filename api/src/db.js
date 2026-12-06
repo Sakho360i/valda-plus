@@ -70,6 +70,12 @@ CREATE TABLE IF NOT EXISTS inventaires (
 CREATE TABLE IF NOT EXISTS reglages (
   cle TEXT PRIMARY KEY, valeur TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS appareils (
+  id TEXT PRIMARY KEY, modele TEXT, android TEXT, version_app INTEGER, version_nom TEXT, ville TEXT,
+  client_id INTEGER, pro_id INTEGER, bloque INTEGER NOT NULL DEFAULT 0,
+  premier_vu TEXT NOT NULL DEFAULT (datetime('now')), dernier_vu TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS appareils_vu ON appareils(dernier_vu);
 CREATE TABLE IF NOT EXISTS campagnes (
   id TEXT PRIMARY KEY, nom TEXT NOT NULL, canal TEXT, periode TEXT, skus TEXT NOT NULL, objectif INTEGER NOT NULL
 );
@@ -121,6 +127,8 @@ export function ouvrirBase(chemin, { adminTelephone, adminPin } = {}) {
       ON CONFLICT(telephone) DO UPDATE SET role = 'superadmin', pin_hash = excluded.pin_hash, actif = 1`)
       .run(adminTelephone, hacher(adminPin));
   }
+  // Les appareils inactifs depuis plus de 6 mois sont oubliés (conservation limitée des données).
+  db.exec("DELETE FROM appareils WHERE dernier_vu < datetime('now', '-180 days') AND bloque = 0");
   return db;
 }
 

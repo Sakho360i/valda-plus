@@ -79,6 +79,12 @@ data class StatsServeur(
 )
 
 /** Réglages renvoyés par GET /api/config (modifiables dans /admin › Application). */
-data class EtatAppli(val maintenance: Boolean, val message: String, val versionMin: Int, val lienMaj: String)
+data class EtatAppli(
+    val maintenance: Boolean,
+    val message: String,
+    val versionMin: Int,
+    val lienMaj: String,
+    val appareilBloque: Boolean = false,
+)
 
 data class LigneCommande(val product: Product, val quantite: Int)
