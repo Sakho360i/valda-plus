@@ -58,6 +58,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var nomPro by mutableStateOf<String?>(null)
         private set
+    var rolePro by mutableStateOf<String?>(null)
+        private set
+    /** Administrateur connecté : peut utiliser l'interrupteur et passer l'écran de maintenance. */
+    val estAdmin: Boolean get() = jetonPro != null && rolePro == "admin"
     val panier = mutableStateListOf<LigneCommande>()
     val stock = mutableStateMapOf<String, Int>()
     private val codesComptes = linkedSetOf<String>()
@@ -106,6 +110,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     versionMin = j.optInt("version_min", 1),
                     lienMaj = if (j.isNull("lien_maj")) "" else j.optString("lien_maj"),
                 )
+            }
+        }
+    }
+
+    /** Interrupteur de l'application (administrateur uniquement). */
+    fun changerMaintenance(actif: Boolean, message: String, onFait: (String) -> Unit) {
+        val jeton = jetonPro ?: run { onFait("Session expirée, reconnectez-vous"); return }
+        lancer {
+            try {
+                val corps = JSONObject().put("maintenance", actif)
+                if (message.isNotBlank()) corps.put("message", message)
+                val j = Api.objet("PUT", "/api/pro/config", corps, jeton)
+                etatAppli = EtatAppli(
+                    maintenance = j.optBoolean("maintenance"),
+                    message = j.optString("message"),
+                    versionMin = j.optInt("version_min", 1),
+                    lienMaj = if (j.isNull("lien_maj")) "" else j.optString("lien_maj"),
+                )
+                onFait(if (actif) "Application mise en maintenance" else "Application rouverte")
+            } catch (e: Exception) {
+                onFait(if (e is ApiErreur && e.statut == 403) "Réservé aux administrateurs" else messageErreur(e))
             }
         }
     }
@@ -340,6 +365,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val j = Api.objet("POST", "/api/pro/connexion", JSONObject().put("telephone", telephone).put("pin", pin))
                 jetonPro = j.getString("jeton")
                 nomPro = j.getJSONObject("pro").optString("nom")
+                rolePro = j.getJSONObject("pro").optString("role")
                 onFait(true, "")
             } catch (e: Exception) {
                 onFait(false, messageErreur(e))
@@ -350,6 +376,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun deconnecterPro() {
         jetonPro = null
         nomPro = null
+        rolePro = null
         statsServeur = null
     }
 

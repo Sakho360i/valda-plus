@@ -86,14 +86,17 @@ fun ValdaApp(lienEntrant: String?, onLienTraite: () -> Unit, vm: AppViewModel = 
         }.getOrDefault(Int.MAX_VALUE)
     }
     val etat = vm.etatAppli
+    var dialogueAdmin by remember { mutableStateOf(false) }
 
     when {
-        etat != null && etat.maintenance -> EcranBlocage(
+        // L'administrateur connecté n'est pas bloqué : il peut rouvrir avec l'interrupteur.
+        etat != null && etat.maintenance && !vm.estAdmin -> EcranBlocage(
             icone = Icons.Default.Build,
             titre = "Application en maintenance",
             message = etat.message,
             bouton = "Réessayer",
             onBouton = { vm.verifierEtatAppli() },
+            onAdmin = if (vm.enLigne) ({ dialogueAdmin = true }) else null,
         )
         etat != null && versionApp < etat.versionMin -> EcranBlocage(
             icone = Icons.Default.SystemUpdate,
@@ -114,11 +117,24 @@ fun ValdaApp(lienEntrant: String?, onLienTraite: () -> Unit, vm: AppViewModel = 
             else -> EcranChoix(vm, onClient = { espace = "client" }, onPro = { espace = "pro" })
         }
     }
+
+    if (dialogueAdmin) {
+        DialogueConnexionPro(vm, adminSeulement = true,
+            onFermer = { dialogueAdmin = false },
+            onConnecte = { dialogueAdmin = false; espace = "pro" })
+    }
 }
 
 /** Écran plein qui bloque l'application (maintenance ou mise à jour obligatoire). */
 @Composable
-private fun EcranBlocage(icone: ImageVector, titre: String, message: String, bouton: String, onBouton: () -> Unit) {
+private fun EcranBlocage(
+    icone: ImageVector,
+    titre: String,
+    message: String,
+    bouton: String,
+    onBouton: () -> Unit,
+    onAdmin: (() -> Unit)? = null,
+) {
     Column(
         Modifier.fillMaxSize().background(VertValda).padding(32.dp),
         verticalArrangement = Arrangement.Center,
@@ -132,6 +148,10 @@ private fun EcranBlocage(icone: ImageVector, titre: String, message: String, bou
         Text(message, color = Color.White.copy(alpha = 0.9f), textAlign = TextAlign.Center)
         Spacer(Modifier.height(28.dp))
         Button(onClick = onBouton, colors = ButtonDefaults.buttonColors(containerColor = OrValda)) { Text(bouton) }
+        if (onAdmin != null) {
+            Spacer(Modifier.height(40.dp))
+            TextButton(onClick = onAdmin) { Text("Accès administrateur", color = Color.White.copy(alpha = 0.7f)) }
+        }
     }
 }
 
@@ -160,50 +180,60 @@ private fun EcranChoix(vm: AppViewModel, onClient: () -> Unit, onPro: () -> Unit
     }
 
     if (dialoguePin) {
-        var telephone by remember { mutableStateOf("221") }
-        var pin by remember { mutableStateOf("") }
-        var erreur by remember { mutableStateOf<String?>(null) }
-        AlertDialog(
-            onDismissRequest = { dialoguePin = false },
-            title = { Text("Accès professionnel") },
-            text = {
-                Column {
-                    if (vm.enLigne) {
-                        OutlinedTextField(
-                            value = telephone,
-                            onValueChange = { telephone = it.filter(Char::isDigit).take(15); erreur = null },
-                            label = { Text("Téléphone") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        )
-                        Spacer(Modifier.height(6.dp))
-                    }
+        DialogueConnexionPro(vm, onFermer = { dialoguePin = false }, onConnecte = { dialoguePin = false; onPro() })
+    }
+}
+
+/** Connexion pro (téléphone + PIN). [adminSeulement] : refuse les comptes commerciaux. */
+@Composable
+private fun DialogueConnexionPro(vm: AppViewModel, onFermer: () -> Unit, onConnecte: () -> Unit, adminSeulement: Boolean = false) {
+    var telephone by remember { mutableStateOf("221") }
+    var pin by remember { mutableStateOf("") }
+    var erreur by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onFermer,
+        title = { Text(if (adminSeulement) "Accès administrateur" else "Accès professionnel") },
+        text = {
+            Column {
+                if (vm.enLigne) {
                     OutlinedTextField(
-                        value = pin,
-                        onValueChange = { pin = it.filter(Char::isDigit).take(8); erreur = null },
-                        label = { Text("Code PIN") },
+                        value = telephone,
+                        onValueChange = { telephone = it.filter(Char::isDigit).take(15); erreur = null },
+                        label = { Text("Téléphone") },
                         singleLine = true,
-                        isError = erreur != null,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     )
                     Spacer(Modifier.height(6.dp))
-                    Text(
-                        erreur ?: if (vm.enLigne) "Compte créé par l'administrateur" else "PIN de démonstration : ${Config.PIN_PRO}",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
                 }
-            },
-            confirmButton = {
-                TextButton(enabled = !vm.chargement, onClick = {
-                    vm.connexionPro(telephone, pin) { ok, msg ->
-                        if (ok) { dialoguePin = false; onPro() } else erreur = msg
+                OutlinedTextField(
+                    value = pin,
+                    onValueChange = { pin = it.filter(Char::isDigit).take(8); erreur = null },
+                    label = { Text("Code PIN") },
+                    singleLine = true,
+                    isError = erreur != null,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    erreur ?: if (vm.enLigne) "Compte créé par l'administrateur" else "PIN de démonstration : ${Config.PIN_PRO}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !vm.chargement, onClick = {
+                vm.connexionPro(telephone, pin) { ok, msg ->
+                    when {
+                        !ok -> erreur = msg
+                        adminSeulement && !vm.estAdmin -> { vm.deconnecterPro(); erreur = "Réservé aux administrateurs" }
+                        else -> onConnecte()
                     }
-                }) { Text(if (vm.chargement) "Connexion…" else "Entrer") }
-            },
-            dismissButton = { TextButton(onClick = { dialoguePin = false }) { Text("Annuler") } },
-        )
-    }
+                }
+            }) { Text(if (vm.chargement) "Connexion…" else "Entrer") }
+        },
+        dismissButton = { TextButton(onClick = onFermer) { Text("Annuler") } },
+    )
 }
 
 @Composable

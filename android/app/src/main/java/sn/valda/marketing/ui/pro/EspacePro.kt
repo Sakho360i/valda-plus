@@ -27,7 +27,9 @@ import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -156,6 +158,9 @@ private fun Tableau(vm: AppViewModel) {
         .filter { it.verdict == Verdict.SUSPECT || it.verdict == Verdict.INVALIDE }
         .map { "${it.product?.nom ?: "QR inconnu"} · ${it.code.take(40)}" }
     LazyColumn(contentPadding = PaddingValues(16.dp)) {
+        if (vm.enLigne && vm.estAdmin) {
+            item { InterrupteurApplication(vm) }
+        }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -220,6 +225,65 @@ private fun Tableau(vm: AppViewModel) {
                 }
             }
         }
+    }
+}
+
+// ------------------------------------------------------------------ Interrupteur (administrateur)
+@Composable
+private fun InterrupteurApplication(vm: AppViewModel) {
+    val etat = vm.etatAppli
+    val enMaintenance = etat?.maintenance == true
+    var message by rememberSaveable(etat?.message) { mutableStateOf(etat?.message ?: "") }
+    var confirmer by remember { mutableStateOf(false) }
+    var info by remember { mutableStateOf<String?>(null) }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = if (enMaintenance) Color(0xFFFDECEA) else Color.White),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Application ouverte", fontWeight = FontWeight.Bold)
+                    Text(
+                        if (enMaintenance) "🔒 En maintenance : les clients et commerciaux sont bloqués"
+                        else "✅ Tout le monde peut utiliser l'application",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (enMaintenance) RougeAlerte else VertValda,
+                    )
+                }
+                Switch(
+                    checked = !enMaintenance,
+                    enabled = etat != null && !vm.chargement,
+                    onCheckedChange = { ouvrir ->
+                        if (ouvrir) vm.changerMaintenance(false, message) { info = it } else confirmer = true
+                    },
+                )
+            }
+            OutlinedTextField(
+                value = message, onValueChange = { message = it.take(500) },
+                label = { Text("Message de maintenance") },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
+            info?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp)) }
+            if (etat == null) {
+                Text("Chargement de l'état…", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+
+    if (confirmer) {
+        AlertDialog(
+            onDismissRequest = { confirmer = false },
+            title = { Text("Mettre en maintenance ?") },
+            text = { Text("Les clients et les commerciaux verront l'écran de maintenance et ne pourront plus utiliser l'application. Vous restez connecté pour la rouvrir.") },
+            confirmButton = {
+                TextButton(onClick = { confirmer = false; vm.changerMaintenance(true, message) { info = it } }) {
+                    Text("Mettre en maintenance", color = RougeAlerte)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmer = false }) { Text("Annuler") } },
+        )
     }
 }
 
