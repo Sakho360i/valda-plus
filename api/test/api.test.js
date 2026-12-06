@@ -188,6 +188,10 @@ test('mode maintenance', async () => {
   assert.equal(c.corps.maintenance, false);
   const com = (await api('POST', '/api/pro/connexion', { telephone: '221775556677', pin: '2468' })).corps.jeton;
   assert.equal((await api('PUT', '/api/pro/config', { maintenance: true }, com)).statut, 403);
+  // Un administrateur simple n'a pas l'interrupteur
+  await api('POST', '/api/pro/comptes', { telephone: '221778889900', nom: 'Admin2', pin: '1357', role: 'admin' }, adm);
+  const adm2 = (await api('POST', '/api/pro/connexion', { telephone: '221778889900', pin: '1357' })).corps.jeton;
+  assert.equal((await api('PUT', '/api/pro/config', { maintenance: true }, adm2)).statut, 403);
 
   c = await api('PUT', '/api/pro/config', { maintenance: true, message: 'Mise à jour en cours', version_min: 2, lien_maj: 'https://exemple.com/app.apk' }, adm);
   assert.equal(c.corps.maintenance, true);
@@ -205,4 +209,65 @@ test('mode maintenance', async () => {
   assert.equal(c.corps.message, 'Mise à jour en cours');
   assert.equal((await api('GET', '/api/produits')).statut, 200);
   await api('PUT', '/api/pro/config', { version_min: 1 }, adm);
+});
+
+test('super administrateur et gestion des comptes', async () => {
+  const sup = await api('POST', '/api/pro/connexion', { telephone: '221770000000', pin: '1942' });
+  assert.equal(sup.corps.pro.role, 'superadmin');
+  const jSup = sup.corps.jeton;
+  const jAdm = (await api('POST', '/api/pro/connexion', { telephone: '221778889900', pin: '1357' })).corps.jeton;
+
+  // Un admin ne crée pas d'admin, mais crée un commercial
+  assert.equal((await api('POST', '/api/pro/comptes', { telephone: '221771010101', nom: 'X', pin: '1111', role: 'admin' }, jAdm)).statut, 403);
+  const c = await api('POST', '/api/pro/comptes', { telephone: '221771010101', nom: 'Moussa', pin: '1111' }, jAdm);
+  assert.equal(c.statut, 201);
+  const jCom = (await api('POST', '/api/pro/connexion', { telephone: '221771010101', pin: '1111' })).corps.jeton;
+
+  const liste = (await api('GET', '/api/pro/comptes', null, jAdm)).corps;
+  assert.equal(liste[0].role, 'superadmin');
+  const idSup = liste[0].id;
+  const idAdm = liste.find((p) => p.telephone === '221778889900').id;
+
+  // Personne ne touche au super admin ; l'admin ne touche pas un autre admin
+  assert.equal((await api('PATCH', `/api/pro/comptes/${idSup}`, { actif: false }, jSup)).statut, 403);
+  assert.equal((await api('PATCH', `/api/pro/comptes/${idAdm}`, { actif: false }, jAdm)).statut, 403);
+
+  // Désactivation immédiate d'un commercial, même avec un jeton valide
+  assert.equal((await api('GET', '/api/pro/stats', null, jCom)).statut, 200);
+  assert.equal((await api('PATCH', `/api/pro/comptes/${c.corps.id}`, { actif: false }, jAdm)).statut, 200);
+  assert.equal((await api('GET', '/api/pro/stats', null, jCom)).statut, 401);
+  assert.equal((await api('POST', '/api/pro/connexion', { telephone: '221771010101', pin: '1111' })).statut, 401);
+
+  // Nouveau PIN puis réactivation
+  await api('PATCH', `/api/pro/comptes/${c.corps.id}`, { actif: true, pin: '2222' }, jAdm);
+  assert.equal((await api('POST', '/api/pro/connexion', { telephone: '221771010101', pin: '2222' })).statut, 200);
+
+  // Rétrogradation par le super admin : effet immédiat
+  assert.equal((await api('PATCH', `/api/pro/comptes/${idAdm}`, { role: 'commercial' }, jAdm)).statut, 403);
+  assert.equal((await api('PATCH', `/api/pro/comptes/${idAdm}`, { role: 'commercial' }, jSup)).statut, 200);
+  assert.equal((await api('POST', '/api/pro/lots', { sku: 'PEU28', lot: 'Z', quantite: 1 }, jAdm)).statut, 403);
+});
+
+test('migration et resynchronisation du super admin', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { mkdtempSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const chemin = join(mkdtempSync(join(tmpdir(), 'valda-')), 'v.db');
+  // Base au format précédent (sans superadmin)
+  const vieille = new DatabaseSync(chemin);
+  vieille.exec(`CREATE TABLE pros (id INTEGER PRIMARY KEY AUTOINCREMENT, telephone TEXT NOT NULL UNIQUE, nom TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('commercial','admin')), pin_hash TEXT NOT NULL, actif INTEGER NOT NULL DEFAULT 1);
+    INSERT INTO pros (telephone, nom, role, pin_hash) VALUES ('221700000001','Ancien','commercial','x:y');`);
+  vieille.close();
+  let db = ouvrirBase(chemin, { adminTelephone: '221700000009', adminPin: '1234' });
+  let roles = db.prepare('SELECT telephone, role FROM pros ORDER BY id').all();
+  assert.deepEqual(roles.map((r) => r.role), ['commercial', 'superadmin']);
+  db.close();
+  // Changement de super admin sur Render : l'ancien redevient admin
+  db = ouvrirBase(chemin, { adminTelephone: '221700000001', adminPin: '9999' });
+  roles = Object.fromEntries(db.prepare('SELECT telephone, role FROM pros').all().map((r) => [r.telephone, r.role]));
+  assert.equal(roles['221700000001'], 'superadmin');
+  assert.equal(roles['221700000009'], 'admin');
+  db.close();
 });

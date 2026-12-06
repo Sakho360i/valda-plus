@@ -89,8 +89,8 @@ fun ValdaApp(lienEntrant: String?, onLienTraite: () -> Unit, vm: AppViewModel = 
     var dialogueAdmin by remember { mutableStateOf(false) }
 
     when {
-        // L'administrateur connecté n'est pas bloqué : il peut rouvrir avec l'interrupteur.
-        etat != null && etat.maintenance && !vm.estAdmin -> EcranBlocage(
+        // Le super administrateur connecté n'est pas bloqué : il peut rouvrir avec l'interrupteur.
+        etat != null && etat.maintenance && !vm.estSuperAdmin -> EcranBlocage(
             icone = Icons.Default.Build,
             titre = "Application en maintenance",
             message = etat.message,
@@ -119,7 +119,7 @@ fun ValdaApp(lienEntrant: String?, onLienTraite: () -> Unit, vm: AppViewModel = 
     }
 
     if (dialogueAdmin) {
-        DialogueConnexionPro(vm, adminSeulement = true,
+        DialogueConnexionPro(vm, superAdminSeulement = true,
             onFermer = { dialogueAdmin = false },
             onConnecte = { dialogueAdmin = false; espace = "pro" })
     }
@@ -150,7 +150,7 @@ private fun EcranBlocage(
         Button(onClick = onBouton, colors = ButtonDefaults.buttonColors(containerColor = OrValda)) { Text(bouton) }
         if (onAdmin != null) {
             Spacer(Modifier.height(40.dp))
-            TextButton(onClick = onAdmin) { Text("Accès administrateur", color = Color.White.copy(alpha = 0.7f)) }
+            TextButton(onClick = onAdmin) { Text("Accès super administrateur", color = Color.White.copy(alpha = 0.7f)) }
         }
     }
 }
@@ -184,15 +184,15 @@ private fun EcranChoix(vm: AppViewModel, onClient: () -> Unit, onPro: () -> Unit
     }
 }
 
-/** Connexion pro (téléphone + PIN). [adminSeulement] : refuse les comptes commerciaux. */
+/** Connexion pro (téléphone + PIN). [superAdminSeulement] : n'accepte que le super administrateur. */
 @Composable
-private fun DialogueConnexionPro(vm: AppViewModel, onFermer: () -> Unit, onConnecte: () -> Unit, adminSeulement: Boolean = false) {
+private fun DialogueConnexionPro(vm: AppViewModel, onFermer: () -> Unit, onConnecte: () -> Unit, superAdminSeulement: Boolean = false) {
     var telephone by remember { mutableStateOf("221") }
     var pin by remember { mutableStateOf("") }
     var erreur by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onFermer,
-        title = { Text(if (adminSeulement) "Accès administrateur" else "Accès professionnel") },
+        title = { Text(if (superAdminSeulement) "Accès super administrateur" else "Accès professionnel") },
         text = {
             Column {
                 if (vm.enLigne) {
@@ -226,7 +226,7 @@ private fun DialogueConnexionPro(vm: AppViewModel, onFermer: () -> Unit, onConne
                 vm.connexionPro(telephone, pin) { ok, msg ->
                     when {
                         !ok -> erreur = msg
-                        adminSeulement && !vm.estAdmin -> { vm.deconnecterPro(); erreur = "Réservé aux administrateurs" }
+                        superAdminSeulement && !vm.estSuperAdmin -> { vm.deconnecterPro(); erreur = "Réservé au super administrateur" }
                         else -> onConnecte()
                     }
                 }

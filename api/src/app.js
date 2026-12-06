@@ -202,10 +202,23 @@ export function creerApp(db, config) {
   }));
 
   // ------------------------------------------------------------------ Espace pro
-  const pro = exiger('commercial', 'admin');
-  const admin = exiger('admin');
+  // Le rôle et l'état du compte sont relus en base à chaque requête :
+  // un compte désactivé ou rétrogradé perd ses droits immédiatement, même avec un jeton encore valide.
+  const exigerPro = (...roles) => (req, res, next) => {
+    if (!req.auth) return res.status(401).json({ erreur: 'Connexion requise' });
+    if (req.auth.role === 'client') return res.status(403).json({ erreur: 'Accès refusé' });
+    const p = q('SELECT id, nom, role, actif FROM pros WHERE id = ?').get(req.auth.id);
+    if (!p || !p.actif) return res.status(401).json({ erreur: 'Compte désactivé ou introuvable' });
+    if (!roles.includes(p.role)) return res.status(403).json({ erreur: 'Accès refusé' });
+    req.auth = { ...req.auth, role: p.role };
+    req.pro = p;
+    next();
+  };
+  const pro = exigerPro('commercial', 'admin', 'superadmin');
+  const admin = exigerPro('admin', 'superadmin');
+  const superadmin = exigerPro('superadmin');
 
-  app.post('/api/pro/connexion', limiteur({ max: 10, fenetreMs: 15 * 60_000 }), route((req, res) => {
+  app.post('/api/pro/connexion', limiteur({ max: 10, fenetreMs: 15 * 60_000, cle: (req) => `${req.ip}|${req.body?.telephone}` }), route((req, res) => {
     const { telephone, pin } = req.body ?? {};
     const p = q('SELECT * FROM pros WHERE telephone = ? AND actif = 1').get(String(telephone ?? ''));
     if (!p || !comparer(pin, p.pin_hash)) return res.status(401).json({ erreur: 'Téléphone ou PIN incorrect' });
@@ -217,6 +230,9 @@ export function creerApp(db, config) {
     if (!telephoneValide(telephone) || !nom || !/^\d{4,8}$/.test(String(pin ?? '')) || !['commercial', 'admin'].includes(role)) {
       return res.status(400).json({ erreur: 'telephone, nom, pin (4 à 8 chiffres) et role requis' });
     }
+    if (role === 'admin' && req.auth.role !== 'superadmin') {
+      return res.status(403).json({ erreur: 'Seul le super administrateur peut créer un administrateur' });
+    }
     try {
       const r = q('INSERT INTO pros (telephone, nom, role, pin_hash) VALUES (?,?,?,?)').run(telephone, nom, role, hacher(pin));
       res.status(201).json({ id: Number(r.lastInsertRowid), telephone, nom, role });
@@ -225,7 +241,35 @@ export function creerApp(db, config) {
     }
   }));
 
-  app.put('/api/pro/config', admin, route((req, res) => {
+  app.get('/api/pro/comptes', admin, route((_req, res) => {
+    res.json(q("SELECT id, telephone, nom, role, actif FROM pros ORDER BY CASE role WHEN 'superadmin' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, nom").all()
+      .map((p) => ({ ...p, actif: !!p.actif })));
+  }));
+
+  // Modifier un compte : actif, nouveau PIN, rôle (commercial <-> admin).
+  // Admin : seulement les commerciaux, sans changer le rôle. Super admin : tous sauf les super admins.
+  app.patch('/api/pro/comptes/:id', admin, route((req, res) => {
+    const cible = q('SELECT * FROM pros WHERE id = ?').get(req.params.id);
+    if (!cible) return res.status(404).json({ erreur: 'Compte introuvable' });
+    const estSuper = req.auth.role === 'superadmin';
+    if (cible.role === 'superadmin') return res.status(403).json({ erreur: 'Le super administrateur se gère dans les réglages Render' });
+    if (!estSuper && cible.role !== 'commercial') return res.status(403).json({ erreur: 'Seul le super administrateur peut modifier un administrateur' });
+    const { actif, pin, role } = req.body ?? {};
+    if (role !== undefined) {
+      if (!estSuper) return res.status(403).json({ erreur: 'Seul le super administrateur peut changer un rôle' });
+      if (!['commercial', 'admin'].includes(role)) return res.status(400).json({ erreur: 'Rôle invalide' });
+      q('UPDATE pros SET role = ? WHERE id = ?').run(role, cible.id);
+    }
+    if (pin !== undefined) {
+      if (!/^\d{4,8}$/.test(String(pin))) return res.status(400).json({ erreur: 'Le PIN doit avoir 4 à 8 chiffres' });
+      q('UPDATE pros SET pin_hash = ? WHERE id = ?').run(hacher(pin), cible.id);
+    }
+    if (actif !== undefined) q('UPDATE pros SET actif = ? WHERE id = ?').run(actif ? 1 : 0, cible.id);
+    const p = q('SELECT id, telephone, nom, role, actif FROM pros WHERE id = ?').get(cible.id);
+    res.json({ ...p, actif: !!p.actif });
+  }));
+
+  app.put('/api/pro/config', superadmin, route((req, res) => {
     const b = req.body ?? {};
     const maj = {};
     if ('maintenance' in b) maj.maintenance = !!b.maintenance;

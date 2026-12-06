@@ -60,8 +60,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var rolePro by mutableStateOf<String?>(null)
         private set
-    /** Administrateur connecté : peut utiliser l'interrupteur et passer l'écran de maintenance. */
-    val estAdmin: Boolean get() = jetonPro != null && rolePro == "admin"
+    /** Administrateur ou super administrateur connecté. */
+    val estAdmin: Boolean get() = jetonPro != null && (rolePro == "admin" || rolePro == "superadmin")
+    /** Super administrateur : seul à avoir l'interrupteur et à passer l'écran de maintenance. */
+    val estSuperAdmin: Boolean get() = jetonPro != null && rolePro == "superadmin"
     val panier = mutableStateListOf<LigneCommande>()
     val stock = mutableStateMapOf<String, Int>()
     private val codesComptes = linkedSetOf<String>()
@@ -130,7 +132,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 )
                 onFait(if (actif) "Application mise en maintenance" else "Application rouverte")
             } catch (e: Exception) {
-                onFait(if (e is ApiErreur && e.statut == 403) "Réservé aux administrateurs" else messageErreur(e))
+                onFait(if (e is ApiErreur && e.statut == 403) "Réservé au super administrateur" else messageErreur(e))
             }
         }
     }

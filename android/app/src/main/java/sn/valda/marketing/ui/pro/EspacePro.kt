@@ -116,7 +116,15 @@ fun EspacePro(vm: AppViewModel, onQuitter: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Valda+ Pro", fontWeight = FontWeight.Bold) },
+                title = {
+                    Text(
+                        when {
+                            vm.estSuperAdmin -> "Valda+ Pro ⭐"
+                            else -> "Valda+ Pro"
+                        },
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
                 actions = { IconButton(onClick = onQuitter) { Icon(Icons.Default.SwapHoriz, "Changer d'espace") } },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color(0xFF0A3D22), titleContentColor = Color.White, actionIconContentColor = Color.White,
@@ -158,7 +166,7 @@ private fun Tableau(vm: AppViewModel) {
         .filter { it.verdict == Verdict.SUSPECT || it.verdict == Verdict.INVALIDE }
         .map { "${it.product?.nom ?: "QR inconnu"} · ${it.code.take(40)}" }
     LazyColumn(contentPadding = PaddingValues(16.dp)) {
-        if (vm.enLigne && vm.estAdmin) {
+        if (vm.enLigne && vm.estSuperAdmin) {
             item { InterrupteurApplication(vm) }
         }
         item {

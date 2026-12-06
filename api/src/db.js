@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS partages (
 );
 CREATE TABLE IF NOT EXISTS pros (
   id INTEGER PRIMARY KEY AUTOINCREMENT, telephone TEXT NOT NULL UNIQUE, nom TEXT NOT NULL,
-  role TEXT NOT NULL CHECK (role IN ('commercial','admin')), pin_hash TEXT NOT NULL, actif INTEGER NOT NULL DEFAULT 1
+  role TEXT NOT NULL CHECK (role IN ('commercial','admin','superadmin')), pin_hash TEXT NOT NULL, actif INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS pdv (
   id TEXT PRIMARY KEY, nom TEXT NOT NULL, type TEXT, quartier TEXT, ville TEXT, telephone TEXT
@@ -77,6 +77,18 @@ CREATE TABLE IF NOT EXISTS campagnes (
 
 export function ouvrirBase(chemin, { adminTelephone, adminPin } = {}) {
   const db = new DatabaseSync(chemin);
+  // Migration : ancienne table pros sans le rôle superadmin
+  const ancien = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='pros'").get();
+  if (ancien && !ancien.sql.includes('superadmin')) {
+    db.exec(`
+      ALTER TABLE pros RENAME TO pros_ancien;
+      CREATE TABLE pros (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, telephone TEXT NOT NULL UNIQUE, nom TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('commercial','admin','superadmin')), pin_hash TEXT NOT NULL, actif INTEGER NOT NULL DEFAULT 1
+      );
+      INSERT INTO pros (id, telephone, nom, role, pin_hash, actif) SELECT id, telephone, nom, role, pin_hash, actif FROM pros_ancien;
+      DROP TABLE pros_ancien;`);
+  }
   db.exec(SCHEMA);
 
   const vide = (table) => db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n === 0;
@@ -101,9 +113,13 @@ export function ouvrirBase(chemin, { adminTelephone, adminPin } = {}) {
     const ins = db.prepare('INSERT INTO campagnes (id,nom,canal,periode,skus,objectif) VALUES (?,?,?,?,?,?)');
     for (const [id, n, c, p, skus, o] of D.campagnes) ins.run(id, n, c, p, JSON.stringify(skus), o);
   }
-  if (vide('pros') && adminTelephone && adminPin) {
-    db.prepare("INSERT INTO pros (telephone,nom,role,pin_hash) VALUES (?,?, 'admin', ?)")
-      .run(adminTelephone, 'Administrateur', hacher(adminPin));
+  // Super administrateur : défini par ADMIN_TELEPHONE / ADMIN_PIN, resynchronisé à chaque démarrage
+  // (changer le PIN sur Render puis redémarrer suffit). Il est unique : un ancien super admin redevient admin.
+  if (adminTelephone && adminPin) {
+    db.prepare("UPDATE pros SET role = 'admin' WHERE role = 'superadmin' AND telephone <> ?").run(adminTelephone);
+    db.prepare(`INSERT INTO pros (telephone, nom, role, pin_hash) VALUES (?, 'Super administrateur', 'superadmin', ?)
+      ON CONFLICT(telephone) DO UPDATE SET role = 'superadmin', pin_hash = excluded.pin_hash, actif = 1`)
+      .run(adminTelephone, hacher(adminPin));
   }
   return db;
 }

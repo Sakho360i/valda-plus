@@ -29,7 +29,7 @@
       <button data-t="stats" class="on">Tableau de bord</button>
       <button data-t="lots">Lots de codes</button>
       <button data-t="commandes">Commandes</button>
-      <button data-t="comptes">Commerciaux</button>
+      <button data-t="comptes">Comptes</button>
       <button data-t="appli">Application</button>
       <button id="deco" style="margin-left:auto">Se déconnecter</button>
     </div>
@@ -80,7 +80,7 @@
       <div class="card" style="margin-top:16px">
         <h2>Mise à jour obligatoire</h2>
         <p class="muted">Les téléphones dont la version est inférieure à ce numéro doivent installer la nouvelle version avant de continuer.
-          Version actuelle de l'APK : <b>3</b>.</p>
+          Version actuelle de l'APK : <b>4</b>.</p>
         <div class="row">
           <input id="versionMin" type="number" min="1" style="max-width:140px">
           <input id="lienMaj" placeholder="Lien de téléchargement de l'APK (https://…)">
@@ -92,16 +92,20 @@
 
     <section id="t-comptes" class="cache">
       <div class="card">
-        <h2>Créer un compte commercial</h2>
+        <h2>Créer un compte</h2>
         <form id="formCompte" class="row">
           <input id="cNom" placeholder="Nom" required>
           <input id="cTel" placeholder="Téléphone (221XXXXXXXXX)" required>
           <input id="cPin" placeholder="PIN (4 à 8 chiffres)" required>
-          <select id="cRole" style="max-width:160px"><option value="commercial">Commercial</option><option value="admin">Admin</option></select>
+          <select id="cRole" style="max-width:160px"><option value="commercial">Commercial</option><option value="admin" class="superSeul">Administrateur</option></select>
           <button class="btn" type="submit">Créer</button>
         </form>
         <div id="msgCompte" class="msg"></div>
       </div>
+      <h2>Comptes existants</h2>
+      <p class="muted">Un compte désactivé est coupé immédiatement, même s'il est déjà connecté.
+        Le super administrateur se gère dans les réglages Render (ADMIN_TELEPHONE, ADMIN_PIN).</p>
+      <div class="card"><table id="comptes"></table></div>
     </section>
   </div>
 </main>
@@ -153,14 +157,20 @@ document.querySelectorAll('.tabs button[data-t]').forEach((b) => b.onclick = () 
 function montrer(t) {
   document.querySelectorAll('.tabs button[data-t]').forEach((x) => x.classList.toggle('on', x.dataset.t === t));
   ['stats', 'lots', 'commandes', 'comptes', 'appli'].forEach((x) => document.getElementById('t-' + x).classList.toggle('cache', x !== t));
-  ({ stats: chargerStats, lots: chargerLots, commandes: chargerCommandes, comptes: () => {}, appli: chargerAppli })[t]();
+  ({ stats: chargerStats, lots: chargerLots, commandes: chargerCommandes, comptes: chargerComptes, appli: chargerAppli })[t]();
 }
 
 async function ouvrir() {
   document.getElementById('connexion').classList.add('cache');
   document.getElementById('espace').classList.remove('cache');
-  document.getElementById('qui').textContent = '· ' + (sessionStorage.getItem('valda_nom') || '') + (role === 'admin' ? ' (admin)' : '');
-  document.querySelectorAll('[data-t="lots"],[data-t="comptes"],[data-t="appli"]').forEach((b) => b.style.display = role === 'admin' ? '' : 'none');
+  const libelles = { superadmin: ' (super administrateur)', admin: ' (administrateur)', commercial: ' (commercial)' };
+  document.getElementById('qui').textContent = role === 'superadmin'
+    ? '· ⭐ Super administrateur'
+    : '· ' + (sessionStorage.getItem('valda_nom') || '') + (libelles[role] || '');
+  const estAdmin = role === 'admin' || role === 'superadmin';
+  document.querySelectorAll('[data-t="lots"],[data-t="comptes"]').forEach((b) => b.style.display = estAdmin ? '' : 'none');
+  document.querySelector('[data-t="appli"]').style.display = role === 'superadmin' ? '' : 'none';
+  document.querySelectorAll('.superSeul').forEach((x) => x.style.display = role === 'superadmin' ? '' : 'none');
   produits = await fetch('/api/produits').then((r) => r.json()).catch(() => []);
   document.getElementById('lotSku').innerHTML = produits.map((p) => `<option value="${esc(p.sku)}">${esc(p.nom)}</option>`).join('');
   montrer('stats');
@@ -221,7 +231,7 @@ async function chargerCommandes() {
     document.getElementById('commandes').innerHTML = '<tr><th>N°</th><th>Date</th><th>Point de vente</th><th>Détail</th><th>Total</th><th>Statut</th></tr>' +
       (c.map((x) => `<tr><td>${x.id}</td><td>${esc(x.cree_le)}</td><td>${esc(x.pdv_nom)}</td>
         <td>${x.lignes.map((l) => `${l.quantite} × ${esc(l.nom)}`).join('<br>')}</td><td>${fcfa(x.total)}</td>
-        <td>${role === 'admin'
+        <td>${role === 'admin' || role === 'superadmin'
           ? `<select onchange="changerStatut(${x.id}, this.value)">${statuts.map((s) => `<option ${s === x.statut ? 'selected' : ''}>${s}</option>`).join('')}</select>`
           : esc(x.statut)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Aucune commande</td></tr>');
   } catch (e) { document.getElementById('commandes').innerHTML = `<tr><td>${esc(e.message)}</td></tr>`; }
@@ -238,8 +248,34 @@ document.getElementById('formCompte').onsubmit = async (e) => {
     const d = await api('POST', '/api/pro/comptes', { nom: cNom.value, telephone: cTel.value.trim(), pin: cPin.value.trim(), role: cRole.value });
     m.textContent = `Compte créé pour ${d.nom} (${d.telephone}).`;
     e.target.reset();
+    chargerComptes();
   } catch (err) { m.textContent = err.message; }
 };
+
+const ROLES = { superadmin: '⭐ Super administrateur', admin: 'Administrateur', commercial: 'Commercial' };
+async function chargerComptes() {
+  try {
+    const liste = await api('GET', '/api/pro/comptes');
+    document.getElementById('comptes').innerHTML = '<tr><th>Nom</th><th>Téléphone</th><th>Rôle</th><th>État</th><th>Actions</th></tr>' +
+      liste.map((p) => {
+        const modifiable = p.role !== 'superadmin' && (role === 'superadmin' || p.role === 'commercial');
+        const actions = !modifiable ? '<span class="muted">—</span>' : `
+          <button class="btn alt" onclick="modifierCompte(${p.id}, { actif: ${!p.actif} })">${p.actif ? 'Désactiver' : 'Réactiver'}</button>
+          <button class="btn alt" onclick="nouveauPin(${p.id})">Nouveau PIN</button>
+          ${role === 'superadmin' ? `<button class="btn alt" onclick="modifierCompte(${p.id}, { role: '${p.role === 'admin' ? 'commercial' : 'admin'}' })">
+            ${p.role === 'admin' ? 'Passer commercial' : 'Passer administrateur'}</button>` : ''}`;
+        return `<tr><td>${esc(p.nom)}</td><td>${esc(p.telephone)}</td><td>${ROLES[p.role] || esc(p.role)}</td>
+          <td>${p.actif ? '✅ Actif' : '⛔ Désactivé'}</td><td>${actions}</td></tr>`;
+      }).join('');
+  } catch (e) { document.getElementById('comptes').innerHTML = `<tr><td>${esc(e.message)}</td></tr>`; }
+}
+async function modifierCompte(id, corps) {
+  try { await api('PATCH', `/api/pro/comptes/${id}`, corps); chargerComptes(); } catch (e) { alert(e.message); }
+}
+function nouveauPin(id) {
+  const pin = prompt('Nouveau PIN (4 à 8 chiffres) :');
+  if (pin) modifierCompte(id, { pin: pin.trim() });
+}
 
 function afficherAppli(c) {
   const e = document.getElementById('etatMaint');
