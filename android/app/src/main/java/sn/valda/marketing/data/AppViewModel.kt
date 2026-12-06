@@ -49,6 +49,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var chargement by mutableStateOf(false)
         private set
 
+    /** Maintenance / version minimale imposées par le serveur (null = pas encore connu). */
+    var etatAppli by mutableStateOf<EtatAppli?>(null)
+        private set
+
     // ---------- Espace pro ----------
     var jetonPro by mutableStateOf<String?>(null)
         private set
@@ -90,6 +94,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun aujourdhui(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
+    // ================================================================== Maintenance
+    /** Interroge le serveur ; en cas d'échec réseau, on ne bloque pas l'application. */
+    fun verifierEtatAppli() {
+        if (!enLigne) return
+        viewModelScope.launch {
+            runCatching { Api.objet("GET", "/api/config") }.onSuccess { j ->
+                etatAppli = EtatAppli(
+                    maintenance = j.optBoolean("maintenance"),
+                    message = j.optString("message"),
+                    versionMin = j.optInt("version_min", 1),
+                    lienMaj = if (j.isNull("lien_maj")) "" else j.optString("lien_maj"),
+                )
+            }
+        }
+    }
+
     // ================================================================== Vérification des QR
     fun verifier(raw: String) {
         val code = raw.trim()
@@ -104,6 +124,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 resultatDepuisJson(j)
             } catch (e: Exception) {
                 if (e is ApiErreur && e.statut == 401) deconnecterClient()
+                if (e is ApiErreur && e.statut == 503) verifierEtatAppli()
                 analyserHorsLigne(code, messageErreur(e))
             }
             publier(r)

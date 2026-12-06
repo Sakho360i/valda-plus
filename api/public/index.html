@@ -17,6 +17,7 @@
 </header>
 
 <main class="wrap">
+  <div id="maintenance" class="resultat bad cache" style="margin-top:22px"></div>
   <section class="card" id="verif">
     <h2>Vérifier un produit</h2>
     <p class="muted">Scannez le QR code unique imprimé sur l'étui ou le flacon, ou tapez le code.</p>
@@ -59,6 +60,15 @@ let filtre = null;
 
 async function charger() {
   try {
+    const conf = await fetch('/api/config').then((r) => r.json());
+    if (conf.maintenance) {
+      const m = document.getElementById('maintenance');
+      m.innerHTML = '<h3>🔧 Application en maintenance</h3><p>' + esc(conf.message) + '</p>';
+      m.classList.remove('cache');
+      document.getElementById('verif').classList.add('cache');
+      document.querySelectorAll('main > section').forEach((x) => x.classList.add('cache'));
+      return;
+    }
     const [p, pr] = await Promise.all([fetch('/api/produits').then((r) => r.json()), fetch('/api/promos').then((r) => r.json())]);
     produits = p;
     document.getElementById('promos').innerHTML = pr.map((x) => `

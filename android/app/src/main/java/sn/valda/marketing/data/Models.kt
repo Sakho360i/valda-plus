@@ -78,4 +78,7 @@ data class StatsServeur(
     val alertesRecentes: List<String>,
 )
 
+/** Réglages renvoyés par GET /api/config (modifiables dans /admin › Application). */
+data class EtatAppli(val maintenance: Boolean, val message: String, val versionMin: Int, val lienMaj: String)
+
 data class LigneCommande(val product: Product, val quantite: Int)

@@ -18,6 +18,31 @@ export function creerApp(db, config) {
   app.use(lireJeton(config.secret));
 
   const q = (sql) => db.prepare(sql);
+
+  // ------------------------------------------------------------------ Réglages de l'application (maintenance)
+  const REGLAGES_DEFAUT = {
+    maintenance: false,
+    message: "L'application Valda+ est en maintenance. Merci de réessayer un peu plus tard.",
+    version_min: 1,
+    lien_maj: '',
+  };
+  const lireReglages = () => {
+    const r = { ...REGLAGES_DEFAUT };
+    for (const { cle, valeur } of q('SELECT cle, valeur FROM reglages').all()) {
+      if (cle in r) r[cle] = JSON.parse(valeur);
+    }
+    return r;
+  };
+
+  // En maintenance, l'API publique et l'espace client sont fermés ; l'espace pro reste ouvert
+  // pour que l'administrateur puisse travailler et rouvrir l'application.
+  app.use('/api', (req, res, next) => {
+    const libre = req.path === '/config' || req.path === '/sante' || req.path.startsWith('/pro/');
+    if (libre) return next();
+    const r = lireReglages();
+    if (r.maintenance) return res.status(503).json({ erreur: r.message, maintenance: true });
+    next();
+  });
   const produitJson = (p) => p && ({
     sku: p.sku, gamme: p.gamme, nom: p.nom, format: p.format, description: p.description,
     conseils: JSON.parse(p.conseils), nouveau: !!p.nouveau, prix: p.prix, points_scan: p.points_scan,
@@ -32,6 +57,10 @@ export function creerApp(db, config) {
 
   // ------------------------------------------------------------------ Public
   app.get('/api/sante', (_req, res) => res.json({ ok: true }));
+
+  app.get('/api/config', route((_req, res) => {
+    res.set('cache-control', 'no-store').json(lireReglages());
+  }));
 
   app.get('/api/produits', route((_req, res) => {
     res.json(q('SELECT * FROM produits WHERE actif = 1 ORDER BY gamme, nom').all().map(produitJson));
@@ -194,6 +223,26 @@ export function creerApp(db, config) {
     } catch {
       res.status(409).json({ erreur: 'Ce numéro existe déjà' });
     }
+  }));
+
+  app.put('/api/pro/config', admin, route((req, res) => {
+    const b = req.body ?? {};
+    const maj = {};
+    if ('maintenance' in b) maj.maintenance = !!b.maintenance;
+    if ('message' in b) maj.message = String(b.message ?? '').slice(0, 500) || REGLAGES_DEFAUT.message;
+    if ('version_min' in b) {
+      const v = Number(b.version_min);
+      if (!Number.isInteger(v) || v < 1) return res.status(400).json({ erreur: 'version_min doit être un entier ≥ 1' });
+      maj.version_min = v;
+    }
+    if ('lien_maj' in b) {
+      const l = String(b.lien_maj ?? '').trim();
+      if (l && !/^https:\/\//.test(l)) return res.status(400).json({ erreur: 'Le lien doit commencer par https://' });
+      maj.lien_maj = l;
+    }
+    const ins = q('INSERT INTO reglages (cle, valeur) VALUES (?,?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur');
+    for (const [k, v] of Object.entries(maj)) ins.run(k, JSON.stringify(v));
+    res.json(lireReglages());
   }));
 
   app.get('/api/pro/pdv', pro, route((_req, res) => {

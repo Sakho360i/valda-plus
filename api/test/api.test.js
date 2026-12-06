@@ -181,3 +181,28 @@ test('pages web', async () => {
   assert.match(accueil, /Vérifier un produit/);
   assert.equal((await fetch(base + '/inexistant')).status, 404);
 });
+
+test('mode maintenance', async () => {
+  const adm = (await api('POST', '/api/pro/connexion', { telephone: '221770000000', pin: '1942' })).corps.jeton;
+  let c = await api('GET', '/api/config');
+  assert.equal(c.corps.maintenance, false);
+  const com = (await api('POST', '/api/pro/connexion', { telephone: '221775556677', pin: '2468' })).corps.jeton;
+  assert.equal((await api('PUT', '/api/pro/config', { maintenance: true }, com)).statut, 403);
+
+  c = await api('PUT', '/api/pro/config', { maintenance: true, message: 'Mise à jour en cours', version_min: 2, lien_maj: 'https://exemple.com/app.apk' }, adm);
+  assert.equal(c.corps.maintenance, true);
+  // API publique fermée avec le message, config et espace pro ouverts
+  let r = await api('POST', '/api/verifier', { code: 'x' });
+  assert.equal(r.statut, 503);
+  assert.equal(r.corps.erreur, 'Mise à jour en cours');
+  assert.equal((await api('GET', '/api/produits')).statut, 503);
+  assert.equal((await api('GET', '/api/config')).corps.version_min, 2);
+  assert.equal((await api('GET', '/api/pro/stats', null, adm)).statut, 200);
+  assert.equal((await api('PUT', '/api/pro/config', { lien_maj: 'http://pas-https' }, adm)).statut, 400);
+
+  c = await api('PUT', '/api/pro/config', { maintenance: false }, adm);
+  assert.equal(c.corps.maintenance, false);
+  assert.equal(c.corps.message, 'Mise à jour en cours');
+  assert.equal((await api('GET', '/api/produits')).statut, 200);
+  await api('PUT', '/api/pro/config', { version_min: 1 }, adm);
+});

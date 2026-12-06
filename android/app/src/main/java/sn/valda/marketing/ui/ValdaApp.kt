@@ -15,9 +15,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,11 +42,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.core.content.pm.PackageInfoCompat
+import android.content.Intent
+import android.net.Uri
 import sn.valda.marketing.data.AppViewModel
 import sn.valda.marketing.data.Config
 import sn.valda.marketing.ui.client.EspaceClient
@@ -65,10 +76,62 @@ fun ValdaApp(lienEntrant: String?, onLienTraite: () -> Unit, vm: AppViewModel = 
         }
     }
 
-    when (espace) {
-        "client" -> EspaceClient(vm, ongletClient, { ongletClient = it }) { espace = "choix" }
-        "pro" -> EspacePro(vm) { vm.deconnecterPro(); espace = "choix" }
-        else -> EcranChoix(vm, onClient = { espace = "client" }, onPro = { espace = "pro" })
+    // Vérifie la maintenance au démarrage et à chaque retour dans l'application.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.verifierEtatAppli() }
+
+    val context = LocalContext.current
+    val versionApp = remember {
+        runCatching {
+            PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(context.packageName, 0)).toInt()
+        }.getOrDefault(Int.MAX_VALUE)
+    }
+    val etat = vm.etatAppli
+
+    when {
+        etat != null && etat.maintenance -> EcranBlocage(
+            icone = Icons.Default.Build,
+            titre = "Application en maintenance",
+            message = etat.message,
+            bouton = "Réessayer",
+            onBouton = { vm.verifierEtatAppli() },
+        )
+        etat != null && versionApp < etat.versionMin -> EcranBlocage(
+            icone = Icons.Default.SystemUpdate,
+            titre = "Mise à jour nécessaire",
+            message = "Une nouvelle version de Valda+ est disponible. Installez-la pour continuer.",
+            bouton = if (etat.lienMaj.isNotBlank()) "Télécharger la mise à jour" else "Réessayer",
+            onBouton = {
+                if (etat.lienMaj.isNotBlank()) {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(etat.lienMaj))) }
+                } else {
+                    vm.verifierEtatAppli()
+                }
+            },
+        )
+        else -> when (espace) {
+            "client" -> EspaceClient(vm, ongletClient, { ongletClient = it }) { espace = "choix" }
+            "pro" -> EspacePro(vm) { vm.deconnecterPro(); espace = "choix" }
+            else -> EcranChoix(vm, onClient = { espace = "client" }, onPro = { espace = "pro" })
+        }
+    }
+}
+
+/** Écran plein qui bloque l'application (maintenance ou mise à jour obligatoire). */
+@Composable
+private fun EcranBlocage(icone: ImageVector, titre: String, message: String, bouton: String, onBouton: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().background(VertValda).padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icone, null, tint = OrValda, modifier = Modifier.size(72.dp))
+        Spacer(Modifier.height(20.dp))
+        Text(titre, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center)
+        Spacer(Modifier.height(12.dp))
+        Text(message, color = Color.White.copy(alpha = 0.9f), textAlign = TextAlign.Center)
+        Spacer(Modifier.height(28.dp))
+        Button(onClick = onBouton, colors = ButtonDefaults.buttonColors(containerColor = OrValda)) { Text(bouton) }
     }
 }
 

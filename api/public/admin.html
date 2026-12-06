@@ -30,6 +30,7 @@
       <button data-t="lots">Lots de codes</button>
       <button data-t="commandes">Commandes</button>
       <button data-t="comptes">Commerciaux</button>
+      <button data-t="appli">Application</button>
       <button id="deco" style="margin-left:auto">Se déconnecter</button>
     </div>
 
@@ -61,6 +62,32 @@
 
     <section id="t-commandes" class="cache">
       <div class="card"><table id="commandes"></table></div>
+    </section>
+
+    <section id="t-appli" class="cache">
+      <div class="card">
+        <h2>Mode maintenance</h2>
+        <p class="muted">Activé : l'application Android affiche un écran « Application en maintenance » avec votre message et ne peut plus être utilisée.
+          Le vérificateur du site web est aussi fermé. Cet espace administrateur reste accessible.</p>
+        <div id="etatMaint" class="resultat"></div>
+        <div class="row"><input id="msgMaint" placeholder="Message affiché aux utilisateurs" maxlength="500"></div>
+        <div class="row">
+          <button class="btn" id="btnMaintOn" style="background:var(--rouge)">Mettre en maintenance</button>
+          <button class="btn" id="btnMaintOff">Rouvrir l'application</button>
+          <button class="btn alt" id="btnMsg">Enregistrer le message seulement</button>
+        </div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <h2>Mise à jour obligatoire</h2>
+        <p class="muted">Les téléphones dont la version est inférieure à ce numéro doivent installer la nouvelle version avant de continuer.
+          Version actuelle de l'APK : <b>2</b>.</p>
+        <div class="row">
+          <input id="versionMin" type="number" min="1" style="max-width:140px">
+          <input id="lienMaj" placeholder="Lien de téléchargement de l'APK (https://…)">
+          <button class="btn" id="btnVersion">Enregistrer</button>
+        </div>
+      </div>
+      <div id="msgAppli" class="msg"></div>
     </section>
 
     <section id="t-comptes" class="cache">
@@ -125,15 +152,15 @@ document.getElementById('deco').onclick = deconnecter;
 document.querySelectorAll('.tabs button[data-t]').forEach((b) => b.onclick = () => montrer(b.dataset.t));
 function montrer(t) {
   document.querySelectorAll('.tabs button[data-t]').forEach((x) => x.classList.toggle('on', x.dataset.t === t));
-  ['stats', 'lots', 'commandes', 'comptes'].forEach((x) => document.getElementById('t-' + x).classList.toggle('cache', x !== t));
-  ({ stats: chargerStats, lots: chargerLots, commandes: chargerCommandes, comptes: () => {} })[t]();
+  ['stats', 'lots', 'commandes', 'comptes', 'appli'].forEach((x) => document.getElementById('t-' + x).classList.toggle('cache', x !== t));
+  ({ stats: chargerStats, lots: chargerLots, commandes: chargerCommandes, comptes: () => {}, appli: chargerAppli })[t]();
 }
 
 async function ouvrir() {
   document.getElementById('connexion').classList.add('cache');
   document.getElementById('espace').classList.remove('cache');
   document.getElementById('qui').textContent = '· ' + (sessionStorage.getItem('valda_nom') || '') + (role === 'admin' ? ' (admin)' : '');
-  document.querySelectorAll('[data-t="lots"],[data-t="comptes"]').forEach((b) => b.style.display = role === 'admin' ? '' : 'none');
+  document.querySelectorAll('[data-t="lots"],[data-t="comptes"],[data-t="appli"]').forEach((b) => b.style.display = role === 'admin' ? '' : 'none');
   produits = await fetch('/api/produits').then((r) => r.json()).catch(() => []);
   document.getElementById('lotSku').innerHTML = produits.map((p) => `<option value="${esc(p.sku)}">${esc(p.nom)}</option>`).join('');
   montrer('stats');
@@ -213,6 +240,32 @@ document.getElementById('formCompte').onsubmit = async (e) => {
     e.target.reset();
   } catch (err) { m.textContent = err.message; }
 };
+
+function afficherAppli(c) {
+  const e = document.getElementById('etatMaint');
+  e.className = 'resultat ' + (c.maintenance ? 'bad' : 'ok');
+  e.innerHTML = c.maintenance ? '<b>🔒 Application EN MAINTENANCE</b>' : '<b>✅ Application ouverte</b>';
+  document.getElementById('msgMaint').value = c.message;
+  document.getElementById('versionMin').value = c.version_min;
+  document.getElementById('lienMaj').value = c.lien_maj;
+}
+async function chargerAppli() {
+  try { afficherAppli(await api('GET', '/api/config')); } catch (e) { document.getElementById('msgAppli').textContent = e.message; }
+}
+async function enregistrerAppli(corps, texte) {
+  const m = document.getElementById('msgAppli');
+  try { afficherAppli(await api('PUT', '/api/pro/config', corps)); m.textContent = texte; }
+  catch (e) { m.textContent = e.message; }
+}
+document.getElementById('btnMaintOn').onclick = () => {
+  if (confirm("Mettre l'application en maintenance ? Les utilisateurs ne pourront plus s'en servir.")) {
+    enregistrerAppli({ maintenance: true, message: msgMaint.value }, 'Application mise en maintenance.');
+  }
+};
+document.getElementById('btnMaintOff').onclick = () => enregistrerAppli({ maintenance: false }, 'Application rouverte.');
+document.getElementById('btnMsg').onclick = () => enregistrerAppli({ message: msgMaint.value }, 'Message enregistré.');
+document.getElementById('btnVersion').onclick = () =>
+  enregistrerAppli({ version_min: Number(versionMin.value), lien_maj: lienMaj.value }, 'Réglage de version enregistré.');
 
 if (jeton) ouvrir();
 </script>
