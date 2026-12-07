@@ -5,6 +5,7 @@ import { randomInt } from 'node:crypto';
 import { signer, hacher, comparer, lireJeton, exiger, limiteur } from './auth.js';
 import { extraire, estSigne, generer, skuMarketing, nettoyerLot, aleatoire } from './codes.js';
 import { transaction } from './db.js';
+import { localiser, decaler } from './lieux.js';
 
 /**
  * @param db     base SQLite (ouvrirBase)
@@ -83,6 +84,13 @@ export function creerApp(db, config) {
   const produit = (sku) => q('SELECT * FROM produits WHERE sku = ? AND actif = 1').get(sku);
   const aujourdhui = () => new Date().toISOString().slice(0, 10);
   const telephoneValide = (t) => /^\d{9,15}$/.test(String(t ?? ''));
+  // undefined = pas de position fournie ; false = position invalide ; sinon { lat, lon } dans le Sénégal.
+  const positionValide = (corps) => {
+    if (corps?.lat == null && corps?.lon == null) return undefined;
+    const lat = Number(corps.lat), lon = Number(corps.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < 12 || lat > 17 || lon < -17.8 || lon > -11) return false;
+    return { lat: +lat.toFixed(6), lon: +lon.toFixed(6) };
+  };
   // Erreurs gérées proprement
   const route = (fn) => (req, res, next) => {
     try { Promise.resolve(fn(req, res, next)).catch(next); } catch (e) { next(e); }
@@ -356,9 +364,72 @@ export function creerApp(db, config) {
   app.post('/api/pro/pdv', pro, route((req, res) => {
     const { nom, type, quartier, ville, telephone } = req.body ?? {};
     if (!nom || !ville) return res.status(400).json({ erreur: 'nom et ville requis' });
+    const gps = positionValide(req.body);
+    if (gps === false) return res.status(400).json({ erreur: 'Position GPS invalide (lat/lon hors du Sénégal)' });
     const id = `pdv-${aleatoire(8).toLowerCase()}`;
-    q('INSERT INTO pdv (id, nom, type, quartier, ville, telephone) VALUES (?,?,?,?,?,?)').run(id, nom, type ?? null, quartier ?? null, ville, telephone ?? null);
+    q('INSERT INTO pdv (id, nom, type, quartier, ville, telephone, lat, lon) VALUES (?,?,?,?,?,?,?,?)')
+      .run(id, nom, type ?? null, quartier ?? null, ville, telephone ?? null, gps?.lat ?? null, gps?.lon ?? null);
     res.status(201).json({ id });
+  }));
+
+  // Position GPS d'une boutique (prise par le commercial sur place). Aucune position de client n'est stockée.
+  app.put('/api/pro/pdv/:id/position', pro, route((req, res) => {
+    const gps = positionValide(req.body);
+    if (!gps) return res.status(400).json({ erreur: 'lat et lon requis (dans le Sénégal)' });
+    const r = q('UPDATE pdv SET lat = ?, lon = ? WHERE id = ?').run(gps.lat, gps.lon, req.params.id);
+    if (!r.changes) return res.status(404).json({ erreur: 'Point de vente introuvable' });
+    res.json({ ok: true });
+  }));
+
+  // ------------------------------------------------------------------ Carte (page /carte)
+  app.get('/api/pro/carte', pro, route((_req, res) => {
+    const pdv = q(`SELECT p.id, p.nom, p.type, p.quartier, p.ville, p.lat, p.lon,
+        (SELECT MAX(le) FROM visites v WHERE v.pdv_id = p.id) AS derniere_visite,
+        (SELECT COUNT(*) FROM visites v WHERE v.pdv_id = p.id AND v.le >= datetime('now','-30 days')) AS visites_30j,
+        (SELECT COUNT(*) FROM commandes c WHERE c.pdv_id = p.id AND c.statut <> 'annulee') AS commandes,
+        (SELECT COALESCE(SUM(total),0) FROM commandes c WHERE c.pdv_id = p.id AND c.statut <> 'annulee') AS chiffre
+      FROM pdv p ORDER BY p.ville, p.nom`).all().map((p) => {
+      if (p.lat != null && p.lon != null) return { ...p, precision: 'gps' };
+      const lieu = localiser(p.ville, p.quartier);
+      if (!lieu) return { ...p, lat: null, lon: null, precision: null };
+      return { ...p, ...decaler(p.id, lieu.lat, lieu.lon), precision: lieu.precision };
+    });
+
+    // Scans regroupés par ville (nom normalisé), sur 30 jours et depuis le début.
+    const villes = new Map();
+    const nonLocalisees = new Map();
+    for (const s of q(`SELECT ville, verdict, (le >= datetime('now','-30 days')) AS recent, COUNT(*) AS n
+                       FROM scans GROUP BY ville, verdict, recent`).all()) {
+      const lieu = localiser(s.ville);
+      if (!lieu) {
+        const nom = s.ville || 'Ville inconnue';
+        nonLocalisees.set(nom, (nonLocalisees.get(nom) ?? 0) + s.n);
+        continue;
+      }
+      const v = villes.get(lieu.nom) ?? { nom: lieu.nom, lat: lieu.lat, lon: lieu.lon,
+        scans: 0, scans_30j: 0, authentiques: 0, deja_scannes: 0, alertes: 0 };
+      v.scans += s.n;
+      if (s.recent) v.scans_30j += s.n;
+      if (s.verdict === 'AUTHENTIQUE') v.authentiques += s.n;
+      else if (s.verdict === 'DEJA_SCANNE') v.deja_scannes += s.n;
+      else if (s.verdict === 'SUSPECT' || s.verdict === 'INVALIDE') v.alertes += s.n;
+      villes.set(lieu.nom, v);
+    }
+
+    const alertes = q(`SELECT s.code, s.ville, s.verdict, s.le, p.nom AS produit FROM scans s
+                       LEFT JOIN produits p ON p.sku = s.sku
+                       WHERE s.verdict IN ('SUSPECT','INVALIDE') ORDER BY s.id DESC LIMIT 50`).all()
+      .map((a) => {
+        const lieu = localiser(a.ville);
+        return lieu ? { ...a, ...decaler(`${a.code}${a.le}`, lieu.lat, lieu.lon) } : null;
+      }).filter(Boolean);
+
+    res.json({
+      pdv,
+      villes: [...villes.values()].sort((a, b) => b.scans - a.scans),
+      villes_non_localisees: [...nonLocalisees].map(([nom, scans]) => ({ nom, scans })),
+      alertes,
+    });
   }));
 
   app.post('/api/pro/pdv/:id/visites', pro, route((req, res) => {
@@ -484,6 +555,7 @@ export function creerApp(db, config) {
   app.use(express.static(dossierPublic, { maxAge: '1h' }));
   app.get('/admin', (_req, res) => res.sendFile(join(dossierPublic, 'admin.html')));
   app.get('/verif', (_req, res) => res.sendFile(join(dossierPublic, 'index.html')));
+  app.get('/carte', (_req, res) => res.sendFile(join(dossierPublic, 'carte.html')));
 
   // ------------------------------------------------------------------ Erreurs
   app.use((_req, res) => res.status(404).json({ erreur: 'Introuvable' }));
