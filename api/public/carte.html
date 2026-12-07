@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Valda+ · Carte du terrain</title>
+<meta name="robots" content="noindex">
+<!-- CesiumJS (Apache 2.0), chargé depuis un CDN : rien à installer sur le serveur. -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/Widgets/widgets.css">
+<link rel="stylesheet" href="/carte.css">
+</head>
+<body>
+<div id="globe"></div>
+
+<aside id="panneau">
+  <header>
+    <span class="logo">Valda<span>+</span></span>
+    <div>
+      <h1>Carte du terrain</h1>
+      <p class="discret" id="qui"></p>
+    </div>
+    <button id="replier" class="icone" title="Replier le panneau" aria-label="Replier le panneau">‹</button>
+  </header>
+
+  <!-- Connexion (même compte que l'administration) -->
+  <form id="connexion" class="cache">
+    <p class="discret">Connectez-vous avec votre compte commercial ou administrateur.</p>
+    <input id="tel" placeholder="Téléphone (221XXXXXXXXX)" inputmode="numeric" autocomplete="username">
+    <input id="pin" type="password" placeholder="PIN" inputmode="numeric" autocomplete="current-password">
+    <button class="principal" type="submit">Se connecter</button>
+    <p id="msg" class="msg"></p>
+  </form>
+
+  <div id="contenu" class="cache">
+    <div id="bandeau-demo" class="bandeau cache">Données de DÉMONSTRATION, inventées pour la présentation</div>
+
+    <section class="kpis">
+      <div class="kpi"><span id="k-scans">–</span><small>scans QR</small></div>
+      <div class="kpi"><span id="k-auth">–</span><small>authentiques</small></div>
+      <div class="kpi alerte"><span id="k-alertes">–</span><small>alertes contrefaçon</small></div>
+      <div class="kpi"><span id="k-pdv">–</span><small>points de vente</small></div>
+    </section>
+
+    <section>
+      <h2>Couches</h2>
+      <label class="couche"><input type="checkbox" data-couche="villes" checked> <i class="pastille colonne"></i> Scans par ville (3D)</label>
+      <label class="couche"><input type="checkbox" data-couche="pdv" checked> <i class="pastille vert"></i> Points de vente</label>
+      <label class="couche"><input type="checkbox" data-couche="alertes" checked> <i class="pastille rouge"></i> Alertes contrefaçon</label>
+      <p class="legende"><i class="anneau"></i> Point de vente non visité depuis 30 jours</p>
+    </section>
+
+    <section>
+      <h2>Classement des villes</h2>
+      <ol id="classement"></ol>
+      <p id="non-localisees" class="discret"></p>
+    </section>
+
+    <section>
+      <h2>À visiter en priorité</h2>
+      <ul id="a-visiter"></ul>
+    </section>
+
+    <section class="actions">
+      <button id="tour" class="principal">▶ Visite guidée</button>
+      <button id="vue-senegal">Sénégal</button>
+      <button id="vue-dakar">Dakar</button>
+    </section>
+    <section class="actions">
+      <button id="demo">Voir avec des données de démo</button>
+      <a href="/admin" class="bouton">Administration</a>
+    </section>
+  </div>
+
+  <footer class="discret">
+    Imagerie : Esri, Maxar, Earthstar Geographics · Globe : CesiumJS ·
+    Positions approximatives (ville ou quartier) sauf boutiques avec GPS.
+  </footer>
+</aside>
+
+<div id="fiche" class="cache">
+  <button class="icone fermer" aria-label="Fermer">×</button>
+  <div id="fiche-contenu"></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/Cesium.js"></script>
+<script src="/carte.js"></script>
+</body>
+</html>

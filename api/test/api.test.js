@@ -310,3 +310,54 @@ test('registre des appareils et blocage', async () => {
   // Réservé aux administrateurs
   assert.equal((await api('GET', '/api/pro/appareils', null, jClient)).statut, 403);
 });
+
+test('localisation des villes et quartiers', async () => {
+  const { localiser, normaliser } = await import('../src/lieux.js');
+  assert.equal(normaliser(' Saint-Louis '), 'saint louis');
+  assert.equal(localiser('St Louis').nom, 'Saint-Louis');
+  assert.equal(localiser('THIÈS').nom, 'Thiès');
+  assert.equal(localiser('Dakar', 'Médina').precision, 'quartier');
+  assert.equal(localiser('Médina').nom, 'Médina');
+  assert.equal(localiser('Thiès', 'Médina').nom, 'Thiès'); // le quartier ne compte qu'à Dakar
+  assert.equal(localiser('Paris'), null);
+});
+
+test('carte du terrain', async () => {
+  // Réservée aux comptes pro
+  assert.equal((await api('GET', '/api/pro/carte')).statut, 401);
+  const jClient = await connecterClient('221779990001');
+  assert.equal((await api('GET', '/api/pro/carte', null, jClient)).statut, 403);
+
+  const adm = (await api('POST', '/api/pro/connexion', { telephone: '221770000000', pin: '1942' })).corps.jeton;
+  // Un scan d'un code inconnu à Kaolack → alerte placée à Kaolack ; une ville inconnue n'est pas placée
+  await api('POST', '/api/verifier', { code: 'FAUX-CODE-123', ville: 'Kaolack' });
+  await api('POST', '/api/verifier', { code: 'FAUX-CODE-456', ville: 'Ville Imaginaire' });
+
+  let r = await api('GET', '/api/pro/carte', null, adm);
+  assert.equal(r.statut, 200);
+  const kaolack = r.corps.villes.find((v) => v.nom === 'Kaolack');
+  assert.ok(kaolack && kaolack.alertes >= 1);
+  assert.ok(r.corps.alertes.some((a) => a.ville === 'Kaolack' && a.lat > 13 && a.lat < 15));
+  assert.ok(r.corps.villes_non_localisees.some((v) => v.nom === 'Ville Imaginaire'));
+  // Les PDV d'exemple sont placés (quartier ou ville)
+  const medina = r.corps.pdv.find((p) => p.id === 'pdv1');
+  assert.equal(medina.precision, 'quartier');
+  assert.ok(Math.abs(medina.lat - 14.684) < 0.01);
+
+  // Position GPS d'une boutique
+  assert.equal((await api('PUT', '/api/pro/pdv/pdv4/position', { lat: 48.85, lon: 2.35 }, adm)).statut, 400);
+  assert.equal((await api('PUT', '/api/pro/pdv/inconnu/position', { lat: 14.8, lon: -16.9 }, adm)).statut, 404);
+  assert.equal((await api('PUT', '/api/pro/pdv/pdv4/position', { lat: 14.7921, lon: -16.9301 }, adm)).statut, 200);
+  r = await api('POST', '/api/pro/pdv', { nom: 'Boutique GPS', ville: 'Dakar', lat: 14.70, lon: -17.45 }, adm);
+  assert.equal(r.statut, 201);
+  assert.equal((await api('POST', '/api/pro/pdv', { nom: 'X', ville: 'Dakar', lat: 'abc', lon: 1 }, adm)).statut, 400);
+  r = await api('GET', '/api/pro/carte', null, adm);
+  const thies = r.corps.pdv.find((p) => p.id === 'pdv4');
+  assert.equal(thies.precision, 'gps');
+  assert.equal(thies.lat, 14.7921);
+
+  // La page est servie
+  const page = await api('GET', '/carte');
+  assert.equal(page.statut, 200);
+  assert.match(page.corps, /Carte du terrain/);
+});

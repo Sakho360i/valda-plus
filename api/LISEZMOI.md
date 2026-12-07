@@ -73,10 +73,26 @@ Client (jeton client)
 
 Pro (jeton commercial ou admin)
 - `POST /api/pro/connexion` `{telephone, pin}`
-- `GET|POST /api/pro/pdv` · `POST /api/pro/pdv/:id/visites`
+- `GET|POST /api/pro/pdv` (`lat`, `lon` facultatifs) · `POST /api/pro/pdv/:id/visites`
+- `PUT /api/pro/pdv/:id/position` `{lat, lon}` : position GPS d'une boutique (dans le Sénégal)
 - `GET|POST /api/pro/commandes` (prix recalculés par le serveur)
 - `POST /api/pro/inventaires` `{codes[], pdv_id?}` → comptage + codes suspects
 - `GET /api/pro/stats`
+- `GET /api/pro/carte` : points de vente, scans par ville et alertes, avec coordonnées
+
+## Carte du terrain (`/carte`)
+Globe 3D (CesiumJS) réservé aux commerciaux et aux administrateurs (même connexion que `/admin`).
+- **Scans par ville** : une colonne par ville, plus haute s'il y a plus de scans, rouge s'il y a beaucoup d'alertes.
+- **Points de vente**, colorés par type ; un anneau orange signale ceux qui n'ont pas été visités depuis 30 jours.
+- **Alertes contrefaçon** (codes suspects ou inconnus) qui clignotent, et une fiche au clic.
+- Une liste « À visiter en priorité », une visite guidée et un **mode démo** (données inventées, signalées par un bandeau) pour présenter l'outil.
+
+Rien à installer : Cesium est chargé depuis un CDN par le navigateur (environ 4 Mo, une seule fois).
+Les positions sont approximatives (centre du quartier à Dakar, sinon de la ville, voir `src/lieux.js`),
+sauf pour les boutiques dont le commercial a enregistré le GPS. Aucune position de client n'est enregistrée.
+Une ville absente de `src/lieux.js` n'est pas placée sur la carte, mais elle reste comptée (« scans sans ville reconnue ») :
+ajoutez-la dans la liste `VILLES` pour l'afficher.
+Idée inspirée de [God's Eye View](https://github.com/bilawalsidhu/gods-eye-view) (licence MIT).
 
 Admin uniquement
 - `POST /api/pro/comptes` `{telephone, nom, pin, role}` (créer un commercial)

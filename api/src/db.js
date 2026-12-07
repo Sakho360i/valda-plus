@@ -96,6 +96,9 @@ export function ouvrirBase(chemin, { adminTelephone, adminPin } = {}) {
       DROP TABLE pros_ancien;`);
   }
   db.exec(SCHEMA);
+  // Migration : position GPS facultative des points de vente (pour la carte)
+  const colonnesPdv = db.prepare('PRAGMA table_info(pdv)').all().map((c) => c.name);
+  if (!colonnesPdv.includes('lat')) db.exec('ALTER TABLE pdv ADD COLUMN lat REAL; ALTER TABLE pdv ADD COLUMN lon REAL;');
 
   const vide = (table) => db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n === 0;
 
