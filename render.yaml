@@ -32,3 +32,7 @@ services:
         sync: false
       - key: BASE_VERIF
         value: https://www.valdafrique.com/verif?c=
+      - key: SALESFORCE_BRIDGE_URL
+        sync: false
+      - key: SALESFORCE_BRIDGE_KEY
+        sync: false
