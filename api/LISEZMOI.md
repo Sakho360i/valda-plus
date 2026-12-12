@@ -93,3 +93,22 @@ Admin uniquement
 Le catalogue (24 produits repris de valdafrique.com), les promos, les cadeaux, les points de vente
 et les campagnes sont chargés au premier démarrage depuis `src/donnees.js`.
 **Les prix, promos et points de vente sont des exemples à remplacer.**
+
+## Synchronisation Salesforce (facultative)
+Renseignez `SALESFORCE_BRIDGE_URL` (adresse du service `salesforce-bridge`) et `SALESFORCE_BRIDGE_KEY`
+(la clé `valda-plus` de son `BRIDGE_KEYS`). Sans ces deux variables, rien n'est envoyé.
+
+- **Ce qui part :** les points de vente, les commerciaux (jamais le PIN ni les admins), les lots de QR (quantité
+  et compteurs de scans, mis à jour après chaque scan), les clients (téléphone,
+  points, date d'inscription, ville du premier scan) et les commandes (montant total et statut, pas encore les lignes).
+  Les points de vente « (exemple) » et leurs commandes ne partent pas, ni les campagnes (ce sont des exemples ;
+  les vraies campagnes sont dans Campagnes Pro).
+- **Jamais envoyé :** une commande n'est jamais marquée payée (le paiement se confirme dans Salesforce contre le
+  relevé Wave, Orange Money ou banque) ; l'accord WhatsApp n'est jamais supposé.
+- **Boîte d'envoi :** chaque changement est noté dans la table `sync_salesforce`, envoyé toutes les 30 secondes
+  (`SALESFORCE_SYNC_INTERVALLE_MS`). Si le pont ou Salesforce est indisponible, l'envoi est réessayé plus tard
+  (30 s, 1 min, 2 min… jusqu'à 6 h) ; rien n'est perdu.
+- **Suivi (admin) :**
+  - `GET /api/pro/salesforce` : nombre en attente, bloqués, dernières erreurs ;
+  - `POST /api/pro/salesforce/tout` : premier branchement, met en file toutes les données existantes ;
+  - `POST /api/pro/salesforce/relancer` : renvoie les éléments bloqués après correction.

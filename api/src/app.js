@@ -5,12 +5,15 @@ import { randomInt } from 'node:crypto';
 import { signer, hacher, comparer, lireJeton, exiger, limiteur } from './auth.js';
 import { extraire, estSigne, generer, skuMarketing, nettoyerLot, aleatoire } from './codes.js';
 import { transaction } from './db.js';
+import { synchroInactive } from './synchroSalesforce.js';
 
 /**
  * @param db     base SQLite (ouvrirBase)
- * @param config { secret, otpMode: 'dev'|'sms', envoyerSms?: async (tel, message) => void, baseVerif }
+ * @param config { secret, otpMode: 'dev'|'sms', envoyerSms?: async (tel, message) => void, baseVerif,
+ *                 synchro?: file d'envoi Salesforce (creerSynchro) ; désactivée par défaut }
  */
 export function creerApp(db, config) {
+  const sf = config.synchro ?? synchroInactive;
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -134,6 +137,7 @@ export function creerApp(db, config) {
     q('DELETE FROM otp WHERE telephone = ?').run(telephone);
     q('INSERT INTO clients (telephone) VALUES (?) ON CONFLICT(telephone) DO NOTHING').run(telephone);
     const client = q('SELECT id, telephone, points FROM clients WHERE telephone = ?').get(telephone);
+    sf.ajouter('client', client.id);
     res.json({ jeton: signer({ role: 'client', id: client.id }, config.secret, 90 * 86400), client });
   }));
 
@@ -183,6 +187,8 @@ export function creerApp(db, config) {
       }
       return { verdict, nb, points, pr, autreVille };
     });
+    if (resultat.points > 0) sf.ajouter('client', clientId);
+    if (enregistre.lot_id != null) sf.ajouter('lot', enregistre.lot_id); // compteurs de scans du lot
 
     let message = null;
     if (resultat.autreVille) message = 'Ce code a déjà été vérifié dans une autre ville.';
@@ -212,6 +218,7 @@ export function creerApp(db, config) {
       return { titre: r.titre, code };
     });
     if (!bon) return res.status(409).json({ erreur: 'Points insuffisants' });
+    sf.ajouter('client', req.auth.id);
     res.json({ bon, solde: q('SELECT points FROM clients WHERE id = ?').get(req.auth.id).points });
   }));
 
@@ -224,13 +231,17 @@ export function creerApp(db, config) {
     const [message, gain] = t < 5 ? ['Jackpot ! +100 points', 100] : t < 25 ? ['Bravo ! +20 points', 20]
       : t < 70 ? ['Gagné : +5 points', 5] : ["Pas de chance aujourd'hui… revenez demain !", 0];
     q('UPDATE clients SET points = points + ? WHERE id = ?').run(gain, req.auth.id);
+    if (gain > 0) sf.ajouter('client', req.auth.id);
     res.json({ message, gain, solde: q('SELECT points FROM clients WHERE id = ?').get(req.auth.id).points });
   }));
 
   app.post('/api/partages/:sku', client, route((req, res) => {
     if (!produit(req.params.sku)) return res.status(404).json({ erreur: 'Produit introuvable' });
     const ins = q('INSERT OR IGNORE INTO partages (client_id, sku) VALUES (?,?)').run(req.auth.id, req.params.sku);
-    if (ins.changes) q('UPDATE clients SET points = points + 5 WHERE id = ?').run(req.auth.id);
+    if (ins.changes) {
+      q('UPDATE clients SET points = points + 5 WHERE id = ?').run(req.auth.id);
+      sf.ajouter('client', req.auth.id);
+    }
     res.json({ gain: ins.changes ? 5 : 0, solde: q('SELECT points FROM clients WHERE id = ?').get(req.auth.id).points });
   }));
 
@@ -268,6 +279,7 @@ export function creerApp(db, config) {
     }
     try {
       const r = q('INSERT INTO pros (telephone, nom, role, pin_hash) VALUES (?,?,?,?)').run(telephone, nom, role, hacher(pin));
+      if (role === 'commercial') sf.ajouter('commercial', Number(r.lastInsertRowid));
       res.status(201).json({ id: Number(r.lastInsertRowid), telephone, nom, role });
     } catch {
       res.status(409).json({ erreur: 'Ce numéro existe déjà' });
@@ -292,6 +304,7 @@ export function creerApp(db, config) {
       if (!estSuper) return res.status(403).json({ erreur: 'Seul le super administrateur peut changer un rôle' });
       if (!['commercial', 'admin'].includes(role)) return res.status(400).json({ erreur: 'Rôle invalide' });
       q('UPDATE pros SET role = ? WHERE id = ?').run(role, cible.id);
+      if (role === 'commercial') sf.ajouter('commercial', cible.id); // devient commercial : il part dans Salesforce
     }
     if (pin !== undefined) {
       if (!/^\d{4,8}$/.test(String(pin))) return res.status(400).json({ erreur: 'Le PIN doit avoir 4 à 8 chiffres' });
@@ -358,6 +371,7 @@ export function creerApp(db, config) {
     if (!nom || !ville) return res.status(400).json({ erreur: 'nom et ville requis' });
     const id = `pdv-${aleatoire(8).toLowerCase()}`;
     q('INSERT INTO pdv (id, nom, type, quartier, ville, telephone) VALUES (?,?,?,?,?,?)').run(id, nom, type ?? null, quartier ?? null, ville, telephone ?? null);
+    sf.ajouter('pdv', id);
     res.status(201).json({ id });
   }));
 
@@ -380,6 +394,10 @@ export function creerApp(db, config) {
     }
     const total = detail.reduce((s, l) => s + l.prix * l.quantite, 0);
     const r = q('INSERT INTO commandes (pdv_id, pro_id, lignes, total) VALUES (?,?,?,?)').run(pdv_id, req.auth.id, JSON.stringify(detail), total);
+    // Le point de vente et le commercial partent avant la commande (sans effet s'ils sont déjà dans Salesforce).
+    sf.ajouter('pdv', pdv_id);
+    sf.ajouter('commercial', req.auth.id);
+    sf.ajouter('commande', Number(r.lastInsertRowid));
     res.status(201).json({ id: Number(r.lastInsertRowid), total, lignes: detail });
   }));
 
@@ -395,7 +413,22 @@ export function creerApp(db, config) {
     if (!['nouvelle', 'validee', 'livree', 'annulee'].includes(statut)) return res.status(400).json({ erreur: 'Statut invalide' });
     const r = q('UPDATE commandes SET statut = ? WHERE id = ?').run(statut, req.params.id);
     if (!r.changes) return res.status(404).json({ erreur: 'Commande introuvable' });
+    sf.ajouter('commande', Number(req.params.id));
     res.json({ ok: true });
+  }));
+
+  // ------------------------------------------------------------------ Synchronisation Salesforce (admin)
+  app.get('/api/pro/salesforce', admin, route((_req, res) => res.json(sf.etat())));
+
+  // Premier branchement : met en file toutes les données existantes (hors données d'exemple).
+  app.post('/api/pro/salesforce/tout', admin, route((_req, res) => {
+    if (!sf.active) return res.status(409).json({ erreur: 'Synchronisation Salesforce désactivée (SALESFORCE_BRIDGE_URL manquant)' });
+    res.json({ en_file: sf.ajouterTout() });
+  }));
+
+  app.post('/api/pro/salesforce/relancer', admin, route((_req, res) => {
+    if (!sf.active) return res.status(409).json({ erreur: 'Synchronisation Salesforce désactivée (SALESFORCE_BRIDGE_URL manquant)' });
+    res.json({ relances: sf.relancerBloques() });
   }));
 
   // Inventaire : le commercial envoie les codes scannés, le serveur compte et repère les codes inconnus.
@@ -437,6 +470,7 @@ export function creerApp(db, config) {
       }
       return { lotId, codes };
     });
+    sf.ajouter('lot', lotId);
     res.status(201).json({ lot_id: lotId, sku: pr.sku, lot, quantite, apercu: codes.slice(0, 24),
       export_csv: `/api/pro/lots/${lotId}/codes.csv` });
   }));
